@@ -1,0 +1,1648 @@
+name: Build TVTalk
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write sources
+        run: |
+          set -e
+          mkdir -p app
+          mkdir -p "$(dirname app/AndroidManifest.xml)"
+          cat > app/AndroidManifest.xml <<'TVTALK_EOF_0'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.tvtalk.app">
+
+              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+              <uses-feature android:name="android.software.leanback" android:required="false" />
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+              <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+              <application
+                  android:label="TVTalk"
+                  android:icon="@mipmap/ic_launcher"
+                  android:banner="@drawable/banner"
+                  android:theme="@style/AppTheme"
+                  android:supportsRtl="true"
+                  android:allowBackup="false">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTask"
+                      android:windowSoftInputMode="stateHidden|adjustResize"
+                      android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|smallestScreenSize|density|fontScale|locale|layoutDirection">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                          <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".RelayService"
+                      android:exported="false"
+                      android:foregroundServiceType="remoteMessaging" />
+
+                  <receiver
+                      android:name=".BootReceiver"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED" />
+                      </intent-filter>
+                  </receiver>
+              </application>
+          </manifest>
+          TVTALK_EOF_0
+          mkdir -p "$(dirname app/res/values/styles.xml)"
+          cat > app/res/values/styles.xml <<'TVTALK_EOF_1'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:windowBackground">#0E1621</item>
+                  <item name="android:statusBarColor">#0E1621</item>
+                  <item name="android:navigationBarColor">#0E1621</item>
+              </style>
+          </resources>
+          TVTALK_EOF_1
+          mkdir -p "$(dirname app/gen_icons.py)"
+          cat > app/gen_icons.py <<'TVTALK_EOF_2'
+          import os
+          from PIL import Image, ImageDraw, ImageFont
+
+          SS = 4  # supersampling
+
+
+          def grad(w, h, top, bottom):
+              g = Image.new("RGB", (1, h))
+              for y in range(h):
+                  t = y / max(1, h - 1)
+                  g.putpixel((0, y), tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3)))
+              return g.resize((w, h))
+
+
+          def icon(size, rounded=True):
+              W = size * SS
+              base = grad(W, W, (14, 30, 52), (10, 84, 92)).convert("RGBA")
+              d = ImageDraw.Draw(base)
+
+              def R(x0, y0, x1, y1):
+                  return [x0 * W, y0 * W, x1 * W, y1 * W]
+
+              # TV body + screen
+              d.rounded_rectangle(R(.12, .20, .88, .70), radius=.075 * W, fill=(226, 238, 250))
+              d.rounded_rectangle(R(.155, .245, .845, .655), radius=.05 * W, fill=(9, 22, 38))
+              # stand
+              d.rounded_rectangle(R(.43, .70, .57, .775), radius=.01 * W, fill=(226, 238, 250))
+              d.rounded_rectangle(R(.30, .765, .70, .815), radius=.025 * W, fill=(226, 238, 250))
+              # signal arcs around the phone
+              arc = (46, 230, 200)
+              for k, (rx, wd) in enumerate([(.17, .016), (.25, .016)]):
+                  cx, cy = .5, .45
+                  for side in (0, 1):
+                      box = R(cx - rx, cy - rx, cx + rx, cy + rx)
+                      if side == 0:
+                          d.arc(box, 150, 210, fill=arc, width=int(wd * W))
+                      else:
+                          d.arc(box, -30, 30, fill=arc, width=int(wd * W))
+              # phone in the middle of the screen
+              d.rounded_rectangle(R(.425, .295, .575, .605), radius=.03 * W, fill=(255, 255, 255))
+              d.rounded_rectangle(R(.438, .322, .562, .578), radius=.018 * W, fill=(31, 200, 176))
+              d.rounded_rectangle(R(.47, .303, .53, .313), radius=.005 * W, fill=(150, 165, 180))
+              # tiny chat bubbles on the phone screen
+              d.rounded_rectangle(R(.452, .35, .53, .39), radius=.012 * W, fill=(255, 255, 255))
+              d.rounded_rectangle(R(.47, .41, .548, .45), radius=.012 * W, fill=(14, 60, 70))
+              img = base.resize((size, size), Image.LANCZOS)
+              if rounded:
+                  m = Image.new("L", (W, W), 0)
+                  ImageDraw.Draw(m).rounded_rectangle([0, 0, W - 1, W - 1], radius=int(.22 * W), fill=255)
+                  m = m.resize((size, size), Image.LANCZOS)
+                  img.putalpha(m)
+              return img
+
+
+          def banner():
+              w, h = 640, 360
+              b = grad(w, h, (14, 30, 52), (10, 84, 92)).convert("RGBA")
+              ic = icon(250, rounded=True)
+              b.alpha_composite(ic, (60, 55))
+              d = ImageDraw.Draw(b)
+              font = None
+              for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                        "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"):
+                  if os.path.exists(p):
+                      font = ImageFont.truetype(p, 68)
+                      break
+              if font is not None:
+                  d.text((330, 140), "TVTalk", font=font, fill=(234, 240, 246))
+              return b.convert("RGB")
+
+
+          os.makedirs("res/mipmap-xxxhdpi", exist_ok=True)
+          os.makedirs("res/drawable-xhdpi", exist_ok=True)
+          icon(192).save("res/mipmap-xxxhdpi/ic_launcher.png")
+          banner().save("res/drawable-xhdpi/banner.png")
+          print("icons ok")
+          TVTALK_EOF_2
+          mkdir -p "$(dirname app/src/com/tvtalk/app/BootReceiver.java)"
+          cat > app/src/com/tvtalk/app/BootReceiver.java <<'TVTALK_EOF_3'
+          package com.tvtalk.app;
+
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Build;
+
+          /** Restarts the background connection after the device boots. */
+          public class BootReceiver extends BroadcastReceiver {
+              @Override
+              public void onReceive(Context c, Intent i) {
+                  try {
+                      Store.init(c);
+                      if (Store.secret().length() > 0) {
+                          Intent s = new Intent(c, RelayService.class);
+                          if (Build.VERSION.SDK_INT >= 26) {
+                              c.startForegroundService(s);
+                          } else {
+                              c.startService(s);
+                          }
+                      }
+                  } catch (Exception e) {
+                      // ignore
+                  }
+              }
+          }
+          TVTALK_EOF_3
+          mkdir -p "$(dirname app/src/com/tvtalk/app/Crypto.java)"
+          cat > app/src/com/tvtalk/app/Crypto.java <<'TVTALK_EOF_4'
+          package com.tvtalk.app;
+
+          import android.util.Base64;
+          import java.security.MessageDigest;
+          import java.security.SecureRandom;
+          import java.util.Locale;
+          import javax.crypto.Cipher;
+          import javax.crypto.spec.GCMParameterSpec;
+          import javax.crypto.spec.SecretKeySpec;
+
+          /** Pairing code -> hidden room name + AES-GCM key. The relay server only sees ciphertext. */
+          final class Crypto {
+              static final String AL = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+              private static final SecureRandom RND = new SecureRandom();
+
+              static String newSecret() {
+                  StringBuilder b = new StringBuilder();
+                  for (int i = 0; i < 16; i++) b.append(AL.charAt(RND.nextInt(AL.length())));
+                  return b.toString();
+              }
+
+              static String norm(String s) {
+                  StringBuilder b = new StringBuilder();
+                  String u = s == null ? "" : s.toUpperCase(Locale.ROOT);
+                  for (int i = 0; i < u.length(); i++) {
+                      char c = u.charAt(i);
+                      if (AL.indexOf(c) >= 0) b.append(c);
+                  }
+                  return b.toString();
+              }
+
+              static String pretty(String s) {
+                  StringBuilder b = new StringBuilder();
+                  for (int i = 0; i < s.length(); i++) {
+                      if (i > 0 && i % 4 == 0) b.append('-');
+                      b.append(s.charAt(i));
+                  }
+                  return b.toString();
+              }
+
+              private static byte[] sha(String s) {
+                  try {
+                      return MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"));
+                  } catch (Exception e) {
+                      throw new RuntimeException(e);
+                  }
+              }
+
+              static String topic(String secret) {
+                  byte[] h = sha("room:" + secret);
+                  StringBuilder b = new StringBuilder("tvt");
+                  for (int i = 0; i < 20; i++) b.append(String.format(Locale.US, "%02x", h[i] & 0xff));
+                  return b.toString();
+              }
+
+              private static byte[] key(String secret) {
+                  return sha("key:" + secret);
+              }
+
+              static String enc(String secret, String plain) throws Exception {
+                  byte[] iv = new byte[12];
+                  RND.nextBytes(iv);
+                  Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                  c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key(secret), "AES"), new GCMParameterSpec(128, iv));
+                  byte[] ct = c.doFinal(plain.getBytes("UTF-8"));
+                  byte[] out = new byte[12 + ct.length];
+                  System.arraycopy(iv, 0, out, 0, 12);
+                  System.arraycopy(ct, 0, out, 12, ct.length);
+                  return Base64.encodeToString(out, Base64.NO_WRAP);
+              }
+
+              static String dec(String secret, String b64) {
+                  try {
+                      byte[] in = Base64.decode(b64.trim(), Base64.DEFAULT);
+                      if (in.length < 29) return null;
+                      Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                      c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key(secret), "AES"), new GCMParameterSpec(128, in, 0, 12));
+                      return new String(c.doFinal(in, 12, in.length - 12), "UTF-8");
+                  } catch (Exception e) {
+                      return null;
+                  }
+              }
+          }
+          TVTALK_EOF_4
+          mkdir -p "$(dirname app/src/com/tvtalk/app/MainActivity.java)"
+          cat > app/src/com/tvtalk/app/MainActivity.java <<'TVTALK_EOF_5'
+          package com.tvtalk.app;
+
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.app.NotificationManager;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.Drawable;
+          import android.graphics.drawable.GradientDrawable;
+          import android.graphics.drawable.StateListDrawable;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.text.Editable;
+          import android.text.InputType;
+          import android.util.TypedValue;
+          import android.view.Gravity;
+          import android.view.KeyEvent;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.view.inputmethod.EditorInfo;
+          import android.widget.BaseAdapter;
+          import android.widget.EditText;
+          import android.widget.HorizontalScrollView;
+          import android.widget.LinearLayout;
+          import android.widget.ListView;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import android.widget.Toast;
+          import java.text.SimpleDateFormat;
+          import java.util.ArrayList;
+          import java.util.Date;
+          import java.util.List;
+          import java.util.Locale;
+
+          public class MainActivity extends Activity {
+              static final int BG = 0xFF0E1621;
+              static final int SURF = 0xFF17212B;
+              static final int FIELD = 0xFF1E2B3A;
+              static final int ACC = 0xFF2AB3A6;
+              static final int CHIP = 0xFF2B3E55;
+              static final int TXT = 0xFFEAF0F6;
+              static final int MUT = 0xFF8A9BAE;
+              static final int MINE = 0xFF176B5D;
+              static final int THEIRS = 0xFF243447;
+
+              static final String[] QR = {
+                  "واخا 👍", "تمام ✅", "شوية وجي", "عيّط ليا", "شكرا 🙏",
+                  "فين نتي؟", "ماشي مشكل", "بسلامة 👋", "😂"
+              };
+
+              static final String[] EMO = {
+                  "😀", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔",
+                  "😢", "😭", "😡", "😴", "🥳", "😇", "🤗", "🙄",
+                  "😬", "😱", "🤩", "😋", "👍", "👎", "👏", "🙏",
+                  "💪", "👌", "✌️", "🤝", "❤️", "💔", "🔥", "⭐",
+                  "🎉", "🌹", "☕", "🍽️", "🍕", "🏠", "📞", "⏰",
+                  "✅", "❌", "🚗", "📺", "📱", "🎧", "🌙", "☀️"
+              };
+
+              static final String[] AR_ROWS = {"ضصثقفغعهخحج", "شسيبلاتنمكط", "ئءؤرىةوزظدذ", "1234567890"};
+              static final String[] EN_ROWS = {"qwertyuiop", "asdfghjkl", "zxcvbnm", "1234567890"};
+
+              boolean tv;
+              float dens;
+              int screen;
+              int panelMode;
+              int lastCount = -1;
+
+              ListView list;
+              Ad ad;
+              EditText input;
+              TextView status;
+              LinearLayout panel;
+              ScrollView panelScroll;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  Store.init(this);
+                  tv = Store.isTv();
+                  dens = getResources().getDisplayMetrics().density;
+                  if (Store.name().length() == 0) {
+                      showName();
+                  } else if (Store.secret().length() == 0) {
+                      showPair();
+                  } else {
+                      showChat();
+                  }
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  if (screen == 2) enterChat();
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  Store.chatVisible = false;
+                  Store.listener = null;
+              }
+
+              // ---------- small UI helpers ----------
+
+              int dp(int v) {
+                  return (int) (v * dens + 0.5f);
+              }
+
+              int lighten(int c) {
+                  int r = Math.min(255, (int) (Color.red(c) * 0.8f + 255 * 0.2f));
+                  int g = Math.min(255, (int) (Color.green(c) * 0.8f + 255 * 0.2f));
+                  int bl = Math.min(255, (int) (Color.blue(c) * 0.8f + 255 * 0.2f));
+                  return Color.rgb(r, g, bl);
+              }
+
+              Drawable bg(int fill, int rad) {
+                  StateListDrawable s = new StateListDrawable();
+                  GradientDrawable f = new GradientDrawable();
+                  f.setColor(lighten(fill));
+                  f.setCornerRadius(dp(rad));
+                  f.setStroke(dp(3), 0xFFFFFFFF);
+                  GradientDrawable p = new GradientDrawable();
+                  p.setColor(lighten(fill));
+                  p.setCornerRadius(dp(rad));
+                  GradientDrawable n = new GradientDrawable();
+                  n.setColor(fill);
+                  n.setCornerRadius(dp(rad));
+                  s.addState(new int[]{android.R.attr.state_focused}, f);
+                  s.addState(new int[]{android.R.attr.state_pressed}, p);
+                  s.addState(new int[]{}, n);
+                  return s;
+              }
+
+              TextView label(String s, float size, int color, boolean bold) {
+                  TextView t = new TextView(this);
+                  t.setText(s);
+                  t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+                  t.setTextColor(color);
+                  if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+                  return t;
+              }
+
+              TextView button(String s, int fill, float size, View.OnClickListener l) {
+                  TextView t = label(s, size, Color.WHITE, true);
+                  t.setGravity(Gravity.CENTER);
+                  t.setPadding(dp(16), dp(tv ? 12 : 10), dp(16), dp(tv ? 12 : 10));
+                  t.setBackground(bg(fill, 14));
+                  t.setFocusable(true);
+                  t.setClickable(true);
+                  t.setOnClickListener(l);
+                  return t;
+              }
+
+              EditText field(String hint, float size) {
+                  EditText e = new EditText(this);
+                  e.setHint(hint);
+                  e.setHintTextColor(MUT);
+                  e.setTextColor(TXT);
+                  e.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+                  e.setBackground(bg(FIELD, 14));
+                  e.setPadding(dp(14), dp(10), dp(14), dp(10));
+                  e.setSingleLine(true);
+                  e.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+                  return e;
+              }
+
+              LinearLayout column() {
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  return l;
+              }
+
+              LinearLayout hrow() {
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.HORIZONTAL);
+                  return l;
+              }
+
+              LinearLayout.LayoutParams lp(int w, int h, int top) {
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
+                  p.topMargin = dp(top);
+                  return p;
+              }
+
+              int boxW() {
+                  return tv ? dp(560) : ViewGroup.LayoutParams.MATCH_PARENT;
+              }
+
+              void setScreen(View content) {
+                  ScrollView sv = new ScrollView(this);
+                  sv.setFillViewport(true);
+                  sv.setBackgroundColor(BG);
+                  sv.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                  sv.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                  setContentView(sv);
+              }
+
+              void toast(String s) {
+                  Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+              }
+
+              // ---------- setup screens ----------
+
+              void showName() {
+                  screen = 0;
+                  LinearLayout c = column();
+                  c.setGravity(Gravity.CENTER_HORIZONTAL);
+                  c.setPadding(dp(28), dp(tv ? 40 : 70), dp(28), dp(28));
+                  c.addView(label("TVTalk", tv ? 54 : 40, ACC, true));
+                  c.addView(label("دردشة بين الهاتف والتلفاز", tv ? 24 : 16, MUT, false), lp(-2, -2, 6));
+                  c.addView(label(tv ? "هذا الجهاز: تلفاز 📺" : "هذا الجهاز: هاتف 📱", tv ? 22 : 15, TXT, false), lp(-2, -2, 28));
+                  final EditText name = field("اكتب اسمك (يراه الطرف الآخر)", tv ? 24 : 17);
+                  name.setText(Store.name());
+                  name.setImeOptions(EditorInfo.IME_ACTION_DONE);
+                  c.addView(name, lp(boxW(), -2, 16));
+                  final Runnable go = new Runnable() {
+                      public void run() {
+                          String n = name.getText().toString().trim();
+                          if (n.length() == 0) {
+                              toast("اكتب اسمك أولًا");
+                              return;
+                          }
+                          if (n.length() > 20) n = n.substring(0, 20);
+                          Store.setName(n);
+                          if (Store.secret().length() == 0) showPair(); else showChat();
+                      }
+                  };
+                  name.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+                      public boolean onEditorAction(TextView v, int a, KeyEvent e) {
+                          go.run();
+                          return true;
+                      }
+                  });
+                  c.addView(button("متابعة", ACC, tv ? 24 : 18, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          go.run();
+                      }
+                  }), lp(boxW(), -2, 16));
+                  setScreen(c);
+              }
+
+              void showPair() {
+                  screen = 1;
+                  LinearLayout c = column();
+                  c.setGravity(Gravity.CENTER_HORIZONTAL);
+                  c.setPadding(dp(28), dp(tv ? 40 : 70), dp(28), dp(28));
+                  c.addView(label("ربط الجهازين", tv ? 40 : 30, ACC, true));
+                  c.addView(label(tv ? "أنشئ رمزًا هنا ثم اكتبه في الهاتف" : "اكتب الرمز الظاهر على التلفاز", tv ? 22 : 16, MUT, false), lp(-2, -2, 8));
+                  final EditText code = field("XXXX-XXXX-XXXX-XXXX", tv ? 26 : 20);
+                  code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                  code.setGravity(Gravity.CENTER);
+                  code.setTextDirection(View.TEXT_DIRECTION_LTR);
+                  TextView join = button("ربط بهذا الرمز", ACC, tv ? 24 : 18, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          String s = Crypto.norm(code.getText().toString());
+                          if (s.length() != 16) {
+                              toast("الرمز 16 خانة (حروف وأرقام)");
+                              return;
+                          }
+                          Store.setSecret(s);
+                          showChat();
+                      }
+                  });
+                  TextView create = button("إنشاء رمز جديد", tv ? ACC : CHIP, tv ? 24 : 18, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          Store.setSecret(Crypto.newSecret());
+                          showCreated();
+                      }
+                  });
+                  if (tv) {
+                      c.addView(create, lp(boxW(), -2, 24));
+                      c.addView(label("أو إذا كان عندك رمز من جهاز آخر:", 18, MUT, false), lp(-2, -2, 28));
+                      c.addView(code, lp(boxW(), -2, 10));
+                      c.addView(join, lp(boxW(), -2, 12));
+                  } else {
+                      c.addView(code, lp(boxW(), -2, 24));
+                      c.addView(join, lp(boxW(), -2, 12));
+                      c.addView(label("لا يوجد رمز بعد؟", 15, MUT, false), lp(-2, -2, 28));
+                      c.addView(create, lp(boxW(), -2, 10));
+                  }
+                  setScreen(c);
+              }
+
+              void showCreated() {
+                  screen = 1;
+                  ensureService();
+                  LinearLayout c = column();
+                  c.setGravity(Gravity.CENTER_HORIZONTAL);
+                  c.setPadding(dp(28), dp(tv ? 40 : 70), dp(28), dp(28));
+                  c.addView(label("رمز الربط", tv ? 36 : 28, ACC, true));
+                  TextView code = label(Crypto.pretty(Store.secret()), tv ? 48 : 30, TXT, true);
+                  code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                  code.setTextDirection(View.TEXT_DIRECTION_LTR);
+                  code.setGravity(Gravity.CENTER);
+                  code.setPadding(dp(18), dp(18), dp(18), dp(18));
+                  code.setBackground(bg(FIELD, 16));
+                  c.addView(code, lp(-2, -2, 24));
+                  TextView how = label("في الهاتف: افتح TVTalk ← اكتب هذا الرمز ← ربط.\nالرمز سرّي: من يملكه فقط يقرأ الرسائل.", tv ? 22 : 15, MUT, false);
+                  how.setGravity(Gravity.CENTER);
+                  c.addView(how, lp(-2, -2, 22));
+                  c.addView(button("فتح الدردشة", ACC, tv ? 24 : 18, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          showChat();
+                      }
+                  }), lp(boxW(), -2, 26));
+                  setScreen(c);
+              }
+
+              // ---------- chat ----------
+
+              void ensureService() {
+                  if (Store.secret().length() == 0) return;
+                  Intent i = new Intent(this, RelayService.class);
+                  try {
+                      if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+                  } catch (Exception e) {
+                      // will retry next time the app opens
+                  }
+              }
+
+              void enterChat() {
+                  Store.chatVisible = true;
+                  Store.listener = new Runnable() {
+                      public void run() {
+                          refresh();
+                      }
+                  };
+                  NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                  if (nm != null) nm.cancel(2);
+                  refresh();
+              }
+
+              void showChat() {
+                  screen = 2;
+                  lastCount = -1;
+                  panelMode = 0;
+                  ensureService();
+                  if (!tv && Build.VERSION.SDK_INT >= 33
+                          && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7);
+                  }
+
+                  LinearLayout root = column();
+                  root.setBackgroundColor(BG);
+                  root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+                  LinearLayout top = hrow();
+                  top.setGravity(Gravity.CENTER_VERTICAL);
+                  top.setBackgroundColor(SURF);
+                  top.setPadding(dp(14), dp(6), dp(10), dp(6));
+                  LinearLayout titles = column();
+                  titles.addView(label("TVTalk", tv ? 26 : 20, TXT, true));
+                  status = label("○ غير متصل", tv ? 16 : 12, MUT, false);
+                  titles.addView(status);
+                  top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
+                  top.addView(button("☰", CHIP, tv ? 24 : 20, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          showMenu();
+                      }
+                  }));
+                  root.addView(top, new LinearLayout.LayoutParams(-1, -2));
+
+                  list = new ListView(this);
+                  list.setDivider(null);
+                  list.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+                  list.setStackFromBottom(false);
+                  ad = new Ad();
+                  list.setAdapter(ad);
+                  root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+                  HorizontalScrollView hs = new HorizontalScrollView(this);
+                  hs.setHorizontalScrollBarEnabled(false);
+                  LinearLayout chips = hrow();
+                  chips.setPadding(dp(6), dp(4), dp(6), dp(4));
+                  for (int i = 0; i < QR.length; i++) {
+                      final String q = QR[i];
+                      String t = tv ? (i + 1) + "  " + q : q;
+                      TextView ch = button(t, CHIP, tv ? 20 : 15, new View.OnClickListener() {
+                          public void onClick(View v) {
+                              sendText(q);
+                          }
+                      });
+                      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+                      p.setMargins(dp(4), 0, dp(4), 0);
+                      chips.addView(ch, p);
+                  }
+                  hs.addView(chips);
+                  root.addView(hs, new LinearLayout.LayoutParams(-1, -2));
+
+                  panel = column();
+                  panelScroll = new ScrollView(this);
+                  panelScroll.setBackgroundColor(SURF);
+                  panelScroll.setVisibility(View.GONE);
+                  panelScroll.addView(panel);
+                  root.addView(panelScroll, new LinearLayout.LayoutParams(-1, dp(tv ? 230 : 200)));
+
+                  LinearLayout bar = hrow();
+                  bar.setGravity(Gravity.CENTER_VERTICAL);
+                  bar.setBackgroundColor(SURF);
+                  bar.setPadding(dp(8), dp(8), dp(8), dp(8));
+                  LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
+                  sp.setMargins(dp(3), 0, dp(3), 0);
+                  bar.addView(button("😊", CHIP, tv ? 24 : 22, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          togglePanel(1);
+                      }
+                  }), sp);
+                  if (tv) {
+                      bar.addView(button("ع", CHIP, 24, new View.OnClickListener() {
+                          public void onClick(View v) {
+                              togglePanel(2);
+                          }
+                      }), sp);
+                  }
+                  input = field("اكتب رسالة…", tv ? 24 : 17);
+                  input.setImeOptions(EditorInfo.IME_ACTION_SEND);
+                  input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+                      public boolean onEditorAction(TextView v, int a, KeyEvent e) {
+                          sendFromInput();
+                          return true;
+                      }
+                  });
+                  bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1f));
+                  bar.addView(button("إرسال", ACC, tv ? 22 : 17, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          sendFromInput();
+                      }
+                  }), sp);
+                  root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+
+                  setContentView(root);
+                  enterChat();
+                  if (tv) input.requestFocus();
+              }
+
+              void sendFromInput() {
+                  String t = input.getText().toString();
+                  input.setText("");
+                  sendText(t);
+              }
+
+              void sendText(String t) {
+                  t = t.trim();
+                  if (t.length() == 0) return;
+                  if (t.length() > 600) t = t.substring(0, 600);
+                  Msg m = new Msg();
+                  m.id = Store.newId();
+                  m.dev = Store.dev();
+                  m.name = Store.name();
+                  m.text = t;
+                  m.ts = System.currentTimeMillis();
+                  m.mine = true;
+                  m.read = true;
+                  m.st = 0;
+                  Store.add(m);
+                  Net.send(m);
+                  refresh();
+              }
+
+              void refresh() {
+                  if (screen != 2 || ad == null) return;
+                  List<Msg> s = Store.snapshot();
+                  boolean grew = s.size() != lastCount;
+                  lastCount = s.size();
+                  ad.items = s;
+                  ad.notifyDataSetChanged();
+                  if (grew && s.size() > 0) list.setSelection(s.size() - 1);
+                  boolean ch = false;
+                  if (Store.chatVisible) {
+                      for (Msg m : s) {
+                          if (!m.mine && !m.read) {
+                              m.read = true;
+                              Net.ctl("r", m.id);
+                              ch = true;
+                          }
+                      }
+                  }
+                  if (ch) Store.save();
+                  status.setText(Net.online ? "● متصل" : "○ غير متصل");
+                  status.setTextColor(Net.online ? 0xFF4CD964 : 0xFFFF6B6B);
+              }
+
+              class Ad extends BaseAdapter {
+                  List<Msg> items = new ArrayList<Msg>();
+                  final SimpleDateFormat fmt = new SimpleDateFormat("HH:mm", Locale.US);
+
+                  public int getCount() {
+                      return items.size();
+                  }
+
+                  public Object getItem(int i) {
+                      return items.get(i);
+                  }
+
+                  public long getItemId(int i) {
+                      return i;
+                  }
+
+                  public View getView(int p, View cv, ViewGroup parent) {
+                      Msg m = items.get(p);
+                      LinearLayout row = column();
+                      row.setPadding(dp(10), dp(4), dp(10), dp(4));
+                      LinearLayout bub = column();
+                      GradientDrawable g = new GradientDrawable();
+                      g.setColor(m.mine ? MINE : THEIRS);
+                      g.setCornerRadius(dp(16));
+                      bub.setBackground(g);
+                      bub.setPadding(dp(14), dp(8), dp(14), dp(6));
+                      if (!m.mine) {
+                          TextView n = label(m.name, tv ? 17 : 12, 0xFF7FE0D4, true);
+                          bub.addView(n);
+                      }
+                      TextView tx = label(m.text, tv ? 26 : 16, TXT, false);
+                      tx.setMaxWidth(dp(tv ? 720 : 280));
+                      tx.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+                      tx.setTextAlignment(View.TEXT_ALIGNMENT_TEXT_START);
+                      bub.addView(tx);
+                      String tick = "";
+                      int tc = MUT;
+                      if (m.mine) {
+                          tick = m.st == 0 ? "  …" : (m.st == 1 ? "  ✓" : "  ✓✓");
+                          if (m.st == 3) tc = 0xFF53BDEB;
+                      }
+                      TextView meta = label(fmt.format(new Date(m.ts)) + tick, tv ? 15 : 11, tc, false);
+                      meta.setTextDirection(View.TEXT_DIRECTION_LTR);
+                      LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, -2);
+                      mp.gravity = Gravity.END;
+                      bub.addView(meta, mp);
+                      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                      lp.gravity = m.mine ? Gravity.START : Gravity.END;
+                      row.addView(bub, lp);
+                      return row;
+                  }
+              }
+
+              // ---------- emoji + Arabic keyboard panel ----------
+
+              void togglePanel(int mode) {
+                  panelMode = (panelMode == mode) ? 0 : mode;
+                  renderPanel();
+              }
+
+              void renderPanel() {
+                  panel.removeAllViews();
+                  if (panelMode == 0) {
+                      panelScroll.setVisibility(View.GONE);
+                      return;
+                  }
+                  panelScroll.setVisibility(View.VISIBLE);
+                  if (panelMode == 1) buildEmoji(); else buildKeys(panelMode == 2);
+              }
+
+              TextView key(String s, float size, float w, View.OnClickListener l) {
+                  TextView t = label(s, size, TXT, false);
+                  t.setGravity(Gravity.CENTER);
+                  t.setBackground(bg(FIELD, 8));
+                  t.setFocusable(true);
+                  t.setClickable(true);
+                  t.setOnClickListener(l);
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(tv ? 52 : 46), w);
+                  p.setMargins(dp(2), dp(2), dp(2), dp(2));
+                  t.setLayoutParams(p);
+                  return t;
+              }
+
+              void buildEmoji() {
+                  for (int r = 0; r < EMO.length; r += 8) {
+                      LinearLayout row = hrow();
+                      for (int i = r; i < Math.min(r + 8, EMO.length); i++) {
+                          final String e = EMO[i];
+                          row.addView(key(e, tv ? 26 : 24, 1f, new View.OnClickListener() {
+                              public void onClick(View v) {
+                                  insert(e);
+                              }
+                          }));
+                      }
+                      panel.addView(row);
+                  }
+              }
+
+              void buildKeys(final boolean ar) {
+                  String[] rows = ar ? AR_ROWS : EN_ROWS;
+                  for (int r = 0; r < rows.length; r++) {
+                      LinearLayout row = hrow();
+                      if (!ar) row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                      String letters = rows[r];
+                      for (int i = 0; i < letters.length(); i++) {
+                          final String ch = letters.substring(i, i + 1);
+                          row.addView(key(ch, tv ? 24 : 22, 1f, new View.OnClickListener() {
+                              public void onClick(View v) {
+                                  insert(ch);
+                              }
+                          }));
+                      }
+                      panel.addView(row);
+                  }
+                  LinearLayout last = hrow();
+                  last.addView(key(ar ? "EN" : "ع", tv ? 20 : 18, 1.4f, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          panelMode = ar ? 3 : 2;
+                          renderPanel();
+                      }
+                  }));
+                  last.addView(key("مسافة", tv ? 20 : 18, 4f, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          insert(" ");
+                      }
+                  }));
+                  last.addView(key("⌫", tv ? 24 : 22, 1.4f, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          backspace();
+                      }
+                  }));
+                  last.addView(key(".", tv ? 24 : 22, 1f, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          insert(".");
+                      }
+                  }));
+                  last.addView(key(ar ? "؟" : "?", tv ? 24 : 22, 1f, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          insert(ar ? "؟" : "?");
+                      }
+                  }));
+                  panel.addView(last);
+              }
+
+              void insert(String x) {
+                  int s = Math.max(0, input.getSelectionStart());
+                  int e = Math.max(0, input.getSelectionEnd());
+                  input.getText().replace(Math.min(s, e), Math.max(s, e), x);
+              }
+
+              void backspace() {
+                  int s = Math.max(0, input.getSelectionStart());
+                  int e = Math.max(0, input.getSelectionEnd());
+                  Editable t = input.getText();
+                  if (s != e) {
+                      t.delete(Math.min(s, e), Math.max(s, e));
+                      return;
+                  }
+                  if (s > 0) {
+                      int from = s - 1;
+                      if (from > 0 && Character.isLowSurrogate(t.charAt(from)) && Character.isHighSurrogate(t.charAt(from - 1))) from--;
+                      t.delete(from, s);
+                  }
+              }
+
+              // ---------- menu ----------
+
+              void showMenu() {
+                  final List<String> items = new ArrayList<String>();
+                  items.add("رمز الربط");
+                  items.add("تغيير اسمي");
+                  items.add("مسح المحادثة");
+                  items.add("خادم الرسائل");
+                  if (!tv) items.add("العمل في الخلفية (البطارية)");
+                  items.add("إلغاء الربط");
+                  String[] arr = items.toArray(new String[0]);
+                  new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                      .setItems(arr, new android.content.DialogInterface.OnClickListener() {
+                          public void onClick(android.content.DialogInterface d, int which) {
+                              String it = items.get(which);
+                              if (it.equals("رمز الربط")) {
+                                  showCodeDialog();
+                              } else if (it.equals("تغيير اسمي")) {
+                                  ask("اسمك", Store.name(), new Cb() {
+                                      public void ok(String s) {
+                                          if (s.length() > 0) Store.setName(s.length() > 20 ? s.substring(0, 20) : s);
+                                      }
+                                  });
+                              } else if (it.equals("مسح المحادثة")) {
+                                  Store.clearAll();
+                                  lastCount = -1;
+                                  refresh();
+                              } else if (it.equals("خادم الرسائل")) {
+                                  ask("عنوان الخادم (ntfy)", Store.server(), new Cb() {
+                                      public void ok(String s) {
+                                          if (s.startsWith("http")) {
+                                              while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+                                              Store.setServer(s);
+                                              Net.abort();
+                                          }
+                                      }
+                                  });
+                              } else if (it.startsWith("العمل")) {
+                                  batteryDialog();
+                              } else {
+                                  confirmLeave();
+                              }
+                          }
+                      }).show();
+              }
+
+              interface Cb {
+                  void ok(String s);
+              }
+
+              void ask(String title, String cur, final Cb cb) {
+                  final EditText e = field("", tv ? 22 : 16);
+                  e.setText(cur);
+                  LinearLayout w = hrow();
+                  w.setPadding(dp(20), dp(10), dp(20), 0);
+                  w.addView(e, new LinearLayout.LayoutParams(-1, -2));
+                  new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                      .setTitle(title)
+                      .setView(w)
+                      .setPositiveButton("حفظ", new android.content.DialogInterface.OnClickListener() {
+                          public void onClick(android.content.DialogInterface d, int i) {
+                              cb.ok(e.getText().toString().trim());
+                          }
+                      })
+                      .setNegativeButton("إلغاء", null)
+                      .show();
+              }
+
+              void showCodeDialog() {
+                  new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                      .setTitle("رمز الربط")
+                      .setMessage(Crypto.pretty(Store.secret()) + "\n\nاكتبه في الجهاز الآخر: ربط ← اكتب الرمز.")
+                      .setPositiveButton("حسنًا", null)
+                      .show();
+              }
+
+              void batteryDialog() {
+                  try {
+                      if (Build.VERSION.SDK_INT >= 23) {
+                          Intent i = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                              Uri.parse("package:" + getPackageName()));
+                          startActivity(i);
+                      }
+                  } catch (Exception e) {
+                      toast("افتح إعدادات البطارية ← TVTalk ← بدون قيود");
+                  }
+              }
+
+              void confirmLeave() {
+                  new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                      .setTitle("إلغاء الربط؟")
+                      .setMessage("سيُمسح الرمز والمحادثة من هذا الجهاز.")
+                      .setPositiveButton("إلغاء الربط", new android.content.DialogInterface.OnClickListener() {
+                          public void onClick(android.content.DialogInterface d, int i) {
+                              Store.setSecret("");
+                              Store.clearAll();
+                              stopService(new Intent(MainActivity.this, RelayService.class));
+                              Store.chatVisible = false;
+                              Store.listener = null;
+                              showPair();
+                          }
+                      })
+                      .setNegativeButton("رجوع", null)
+                      .show();
+              }
+
+              // ---------- remote control: digits 1-9 = quick replies ----------
+
+              @Override
+              public boolean dispatchKeyEvent(KeyEvent e) {
+                  if (tv && screen == 2 && e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                      int k = e.getKeyCode();
+                      View f = getCurrentFocus();
+                      if (k >= KeyEvent.KEYCODE_1 && k <= KeyEvent.KEYCODE_9 && !(f instanceof EditText)) {
+                          int i = k - KeyEvent.KEYCODE_1;
+                          if (i < QR.length) {
+                              sendText(QR[i]);
+                              return true;
+                          }
+                      }
+                  }
+                  return super.dispatchKeyEvent(e);
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (screen == 2 && panelMode != 0) {
+                      panelMode = 0;
+                      renderPanel();
+                      return;
+                  }
+                  super.onBackPressed();
+              }
+          }
+          TVTALK_EOF_5
+          mkdir -p "$(dirname app/src/com/tvtalk/app/Msg.java)"
+          cat > app/src/com/tvtalk/app/Msg.java <<'TVTALK_EOF_6'
+          package com.tvtalk.app;
+
+          /** One chat message. st: 0 pending, 1 sent, 2 delivered, 3 read. */
+          final class Msg {
+              String id = "";
+              String dev = "";
+              String name = "";
+              String text = "";
+              long ts;
+              boolean mine;
+              boolean read;
+              int st;
+          }
+          TVTALK_EOF_6
+          mkdir -p "$(dirname app/src/com/tvtalk/app/Net.java)"
+          cat > app/src/com/tvtalk/app/Net.java <<'TVTALK_EOF_7'
+          package com.tvtalk.app;
+
+          import java.io.BufferedReader;
+          import java.io.InputStreamReader;
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+          import org.json.JSONObject;
+
+          /** Talks to the relay (ntfy). Every payload is AES-GCM encrypted before it leaves the device. */
+          final class Net {
+              static final ExecutorService EX = Executors.newSingleThreadExecutor();
+              static volatile boolean online;
+              static volatile HttpURLConnection cur;
+
+              private static String url() {
+                  return Store.server() + "/" + Crypto.topic(Store.secret());
+              }
+
+              static boolean post(String payload) {
+                  if (payload == null || Store.secret().length() == 0) return false;
+                  HttpURLConnection c = null;
+                  try {
+                      c = (HttpURLConnection) new URL(url()).openConnection();
+                      c.setRequestMethod("POST");
+                      c.setDoOutput(true);
+                      c.setConnectTimeout(10000);
+                      c.setReadTimeout(15000);
+                      byte[] b = payload.getBytes("UTF-8");
+                      c.setFixedLengthStreamingMode(b.length);
+                      c.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+                      OutputStream o = c.getOutputStream();
+                      o.write(b);
+                      o.close();
+                      int code = c.getResponseCode();
+                      return code >= 200 && code < 300;
+                  } catch (Exception e) {
+                      return false;
+                  } finally {
+                      if (c != null) c.disconnect();
+                  }
+              }
+
+              private static String pack(Msg m) {
+                  try {
+                      JSONObject o = new JSONObject();
+                      o.put("i", m.id);
+                      o.put("d", Store.dev());
+                      o.put("n", Store.name());
+                      o.put("t", "m");
+                      o.put("x", m.text);
+                      o.put("s", m.ts);
+                      return Crypto.enc(Store.secret(), o.toString());
+                  } catch (Exception e) {
+                      return null;
+                  }
+              }
+
+              static void send(final Msg m) {
+                  EX.execute(new Runnable() {
+                      public void run() {
+                          for (int i = 0; i < 3; i++) {
+                              if (post(pack(m))) {
+                                  Store.setStatus(m.id, 1);
+                                  return;
+                              }
+                              try {
+                                  Thread.sleep(3000);
+                              } catch (InterruptedException e) {
+                                  return;
+                              }
+                          }
+                      }
+                  });
+              }
+
+              /** Control messages: "a" = delivered, "r" = read. */
+              static void ctl(final String type, final String ref) {
+                  EX.execute(new Runnable() {
+                      public void run() {
+                          try {
+                              JSONObject o = new JSONObject();
+                              o.put("i", Store.newId());
+                              o.put("d", Store.dev());
+                              o.put("t", type);
+                              o.put("x", ref);
+                              post(Crypto.enc(Store.secret(), o.toString()));
+                          } catch (Exception e) {
+                              // ignore
+                          }
+                      }
+                  });
+              }
+
+              static void flush() {
+                  for (Msg m : Store.pending()) send(m);
+              }
+
+              static void abort() {
+                  HttpURLConnection c = cur;
+                  if (c != null) {
+                      try {
+                          c.disconnect();
+                      } catch (Exception e) {
+                          // ignore
+                      }
+                  }
+              }
+
+              private static void setOnline(boolean v) {
+                  if (online != v) {
+                      online = v;
+                      Store.changed();
+                  }
+              }
+
+              private static void nap(int ms) {
+                  try {
+                      Thread.sleep(ms);
+                  } catch (InterruptedException e) {
+                      // loop condition decides
+                  }
+              }
+
+              static void handle(String body) {
+                  try {
+                      String p = Crypto.dec(Store.secret(), body);
+                      if (p == null) return;
+                      JSONObject o = new JSONObject(p);
+                      if (o.optString("d").equals(Store.dev())) return;
+                      String t = o.optString("t");
+                      if (t.equals("m")) {
+                          Msg m = new Msg();
+                          m.id = o.getString("i");
+                          m.dev = o.optString("d");
+                          m.name = o.optString("n", "?");
+                          m.text = o.optString("x");
+                          m.ts = o.optLong("s", System.currentTimeMillis());
+                          if (Store.add(m)) {
+                              if (Store.chatVisible) {
+                                  if (Store.isTv()) RelayService.ding();
+                              } else {
+                                  ctl("a", m.id);
+                                  RelayService.alert(m);
+                              }
+                              Store.changed();
+                          }
+                      } else if (t.equals("a")) {
+                          Store.setStatus(o.optString("x"), 2);
+                      } else if (t.equals("r")) {
+                          Store.setStatus(o.optString("x"), 3);
+                      }
+                  } catch (Exception e) {
+                      // ignore malformed message
+                  }
+              }
+
+              /** Runs on the service thread: keeps one long-lived listening connection open. */
+              static void loop() {
+                  int back = 2000;
+                  while (RelayService.running) {
+                      String sec = Store.secret();
+                      if (sec.length() == 0) {
+                          nap(3000);
+                          continue;
+                      }
+                      HttpURLConnection c = null;
+                      try {
+                          String since = Store.lastId();
+                          if (since.length() == 0) since = "all";
+                          c = (HttpURLConnection) new URL(url() + "/json?since=" + since).openConnection();
+                          c.setConnectTimeout(15000);
+                          c.setReadTimeout(100000);
+                          cur = c;
+                          BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+                          String line;
+                          while (RelayService.running && (line = r.readLine()) != null) {
+                              line = line.trim();
+                              if (line.length() == 0) continue;
+                              JSONObject j = new JSONObject(line);
+                              String ev = j.optString("event");
+                              if (ev.equals("open")) {
+                                  back = 2000;
+                                  setOnline(true);
+                                  flush();
+                              } else if (ev.equals("message")) {
+                                  String id = j.optString("id");
+                                  handle(j.optString("message"));
+                                  if (id.length() > 0) Store.setLastId(id);
+                              }
+                          }
+                      } catch (Exception e) {
+                          // reconnect below
+                      } finally {
+                          cur = null;
+                          if (c != null) c.disconnect();
+                      }
+                      setOnline(false);
+                      if (!RelayService.running) break;
+                      nap(back);
+                      back = Math.min(back * 2, 30000);
+                  }
+              }
+          }
+          TVTALK_EOF_7
+          mkdir -p "$(dirname app/src/com/tvtalk/app/RelayService.java)"
+          cat > app/src/com/tvtalk/app/RelayService.java <<'TVTALK_EOF_8'
+          package com.tvtalk.app;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.media.Ringtone;
+          import android.media.RingtoneManager;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.widget.Toast;
+
+          /** Keeps the connection alive in the background so messages arrive even when the app is closed. */
+          public class RelayService extends Service {
+              static volatile boolean running;
+              private Thread th;
+
+              @Override
+              public IBinder onBind(Intent i) {
+                  return null;
+              }
+
+              @Override
+              public int onStartCommand(Intent i, int flags, int startId) {
+                  Store.init(this);
+                  foreground();
+                  if (th == null || !th.isAlive()) {
+                      running = true;
+                      th = new Thread(new Runnable() {
+                          public void run() {
+                              Net.loop();
+                          }
+                      });
+                      th.start();
+                  }
+                  return START_STICKY;
+              }
+
+              @Override
+              public void onDestroy() {
+                  running = false;
+                  Net.abort();
+                  super.onDestroy();
+              }
+
+              private void foreground() {
+                  NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                  Notification.Builder b;
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      NotificationChannel ch = new NotificationChannel("svc", "الاتصال", NotificationManager.IMPORTANCE_MIN);
+                      nm.createNotificationChannel(ch);
+                      b = new Notification.Builder(this, "svc");
+                  } else {
+                      b = new Notification.Builder(this);
+                  }
+                  b.setSmallIcon(android.R.drawable.stat_notify_chat);
+                  b.setContentTitle("TVTalk");
+                  b.setContentText("متصل وينتظر الرسائل");
+                  b.setOngoing(true);
+                  Notification n = b.build();
+                  if (Build.VERSION.SDK_INT >= 34) {
+                      startForeground(1, n, 0x200); // FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING
+                  } else {
+                      startForeground(1, n);
+                  }
+              }
+
+              static void ding() {
+                  Store.UI.post(new Runnable() {
+                      public void run() {
+                          try {
+                              Ringtone r = RingtoneManager.getRingtone(Store.app, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION));
+                              if (r != null) r.play();
+                          } catch (Exception e) {
+                              // no sound available
+                          }
+                      }
+                  });
+              }
+
+              /** New message while the chat screen is not open. */
+              static void alert(final Msg m) {
+                  final Context c = Store.app;
+                  if (Store.isTv()) {
+                      ding();
+                      Store.UI.post(new Runnable() {
+                          public void run() {
+                              Toast.makeText(c, m.name + ": " + m.text, Toast.LENGTH_LONG).show();
+                          }
+                      });
+                      return;
+                  }
+                  NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+                  Notification.Builder b;
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      NotificationChannel ch = new NotificationChannel("msgs", "الرسائل", NotificationManager.IMPORTANCE_HIGH);
+                      nm.createNotificationChannel(ch);
+                      b = new Notification.Builder(c, "msgs");
+                  } else {
+                      b = new Notification.Builder(c);
+                  }
+                  Intent open = new Intent(c, MainActivity.class);
+                  open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                  PendingIntent pi = PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                  b.setSmallIcon(android.R.drawable.stat_notify_chat);
+                  b.setContentTitle(m.name);
+                  b.setContentText(m.text);
+                  b.setStyle(new Notification.BigTextStyle().bigText(m.text));
+                  b.setAutoCancel(true);
+                  b.setContentIntent(pi);
+                  if (Build.VERSION.SDK_INT < 26) {
+                      b.setDefaults(Notification.DEFAULT_ALL);
+                      b.setPriority(Notification.PRIORITY_HIGH);
+                  }
+                  nm.notify(2, b.build());
+              }
+          }
+          TVTALK_EOF_8
+          mkdir -p "$(dirname app/src/com/tvtalk/app/Store.java)"
+          cat > app/src/com/tvtalk/app/Store.java <<'TVTALK_EOF_9'
+          package com.tvtalk.app;
+
+          import android.app.UiModeManager;
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageManager;
+          import android.content.res.Configuration;
+          import android.os.Handler;
+          import android.os.Looper;
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.FileOutputStream;
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.UUID;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          /** Settings + chat history (kept in a small JSON file). */
+          final class Store {
+              static final Handler UI = new Handler(Looper.getMainLooper());
+              static final List<Msg> msgs = new ArrayList<Msg>();
+              static final ExecutorService SAVER = Executors.newSingleThreadExecutor();
+              static Context app;
+              static SharedPreferences sp;
+              static boolean tv;
+              static volatile Runnable listener;
+              static volatile boolean chatVisible;
+              private static boolean loaded;
+
+              static synchronized void init(Context c) {
+                  if (loaded) return;
+                  app = c.getApplicationContext();
+                  sp = app.getSharedPreferences("tvtalk", Context.MODE_PRIVATE);
+                  if (sp.getString("dev", "").length() == 0) {
+                      sp.edit().putString("dev", newId()).apply();
+                  }
+                  boolean t = false;
+                  UiModeManager um = (UiModeManager) app.getSystemService(Context.UI_MODE_SERVICE);
+                  if (um != null && um.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) t = true;
+                  PackageManager pm = app.getPackageManager();
+                  if (pm.hasSystemFeature("android.software.leanback") || !pm.hasSystemFeature("android.hardware.touchscreen")) t = true;
+                  tv = t;
+                  load();
+                  loaded = true;
+              }
+
+              static boolean isTv() { return tv; }
+
+              static String newId() { return UUID.randomUUID().toString().replace("-", "").substring(0, 12); }
+
+              static String name() { return sp.getString("name", ""); }
+              static void setName(String v) { sp.edit().putString("name", v).apply(); }
+              static String secret() { return sp.getString("secret", ""); }
+              static void setSecret(String v) { sp.edit().putString("secret", v).putString("last", "").apply(); }
+              static String dev() { return sp.getString("dev", ""); }
+              static String server() { return sp.getString("server", "https://ntfy.sh"); }
+              static void setServer(String v) { sp.edit().putString("server", v).putString("last", "").apply(); }
+              static String lastId() { return sp.getString("last", ""); }
+              static void setLastId(String v) { sp.edit().putString("last", v).apply(); }
+
+              private static void load() {
+                  try {
+                      File f = new File(app.getFilesDir(), "chat.json");
+                      if (!f.exists()) return;
+                      FileInputStream in = new FileInputStream(f);
+                      byte[] b = new byte[(int) f.length()];
+                      int n = 0;
+                      while (n < b.length) {
+                          int r = in.read(b, n, b.length - n);
+                          if (r < 0) break;
+                          n += r;
+                      }
+                      in.close();
+                      JSONArray a = new JSONArray(new String(b, 0, n, "UTF-8"));
+                      synchronized (msgs) {
+                          for (int i = 0; i < a.length(); i++) {
+                              JSONObject o = a.getJSONObject(i);
+                              Msg m = new Msg();
+                              m.id = o.getString("i");
+                              m.dev = o.optString("d");
+                              m.name = o.optString("n");
+                              m.text = o.optString("x");
+                              m.ts = o.optLong("s");
+                              m.mine = o.optBoolean("m");
+                              m.read = o.optBoolean("r");
+                              m.st = o.optInt("t");
+                              msgs.add(m);
+                          }
+                      }
+                  } catch (Exception e) {
+                      // start with an empty chat
+                  }
+              }
+
+              private static String toJson() {
+                  JSONArray a = new JSONArray();
+                  synchronized (msgs) {
+                      for (Msg m : msgs) {
+                          try {
+                              JSONObject o = new JSONObject();
+                              o.put("i", m.id);
+                              o.put("d", m.dev);
+                              o.put("n", m.name);
+                              o.put("x", m.text);
+                              o.put("s", m.ts);
+                              o.put("m", m.mine);
+                              o.put("r", m.read);
+                              o.put("t", m.st);
+                              a.put(o);
+                          } catch (Exception e) {
+                              // skip bad row
+                          }
+                      }
+                  }
+                  return a.toString();
+              }
+
+              static void save() {
+                  final String data = toJson();
+                  SAVER.execute(new Runnable() {
+                      public void run() {
+                          try {
+                              FileOutputStream o = new FileOutputStream(new File(app.getFilesDir(), "chat.json"));
+                              o.write(data.getBytes("UTF-8"));
+                              o.close();
+                          } catch (Exception e) {
+                              // ignore
+                          }
+                      }
+                  });
+              }
+
+              static boolean add(Msg m) {
+                  synchronized (msgs) {
+                      for (Msg x : msgs) if (x.id.equals(m.id)) return false;
+                      msgs.add(m);
+                      while (msgs.size() > 400) msgs.remove(0);
+                  }
+                  save();
+                  return true;
+              }
+
+              static void setStatus(String id, int st) {
+                  boolean ch = false;
+                  synchronized (msgs) {
+                      for (Msg x : msgs) {
+                          if (x.mine && x.id.equals(id) && x.st < st) {
+                              x.st = st;
+                              ch = true;
+                          }
+                      }
+                  }
+                  if (ch) {
+                      save();
+                      changed();
+                  }
+              }
+
+              static List<Msg> snapshot() {
+                  synchronized (msgs) {
+                      return new ArrayList<Msg>(msgs);
+                  }
+              }
+
+              static List<Msg> pending() {
+                  List<Msg> r = new ArrayList<Msg>();
+                  synchronized (msgs) {
+                      for (Msg x : msgs) if (x.mine && x.st == 0) r.add(x);
+                  }
+                  return r;
+              }
+
+              static void clearAll() {
+                  synchronized (msgs) {
+                      msgs.clear();
+                  }
+                  save();
+              }
+
+              static void changed() {
+                  Runnable r = listener;
+                  if (r != null) UI.post(r);
+              }
+          }
+          TVTALK_EOF_9
+
+      - name: Build APK
+        run: |
+          set -e
+          pip install -q pillow --break-system-packages || pip install -q pillow
+          cd app
+          python3 gen_icons.py
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BT=$(ls -d "$SDK"/build-tools/*/ | grep -v -- '-rc' | sort -V | tail -1); BT=${BT%/}
+          PL="$SDK/platforms/android-34"
+          if [ ! -d "$PL" ]; then PL=$(ls -d "$SDK"/platforms/android-*/ | sort -V | tail -1); PL=${PL%/}; fi
+          AJ="$PL/android.jar"
+          echo "build-tools: $BT"
+          echo "platform: $PL"
+          if [ ! -f ../keystore.jks ]; then
+            keytool -genkeypair -keystore ../keystore.jks -storepass tvtalk123 -keypass tvtalk123 -alias tvtalk -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=TVTalk"
+          fi
+          rm -rf build
+          mkdir -p build/classes build/dex
+          "$BT/aapt2" compile --dir res -o build/res.zip
+          "$BT/aapt2" link -o build/base.apk -I "$AJ" --manifest AndroidManifest.xml --min-sdk-version 21 --target-sdk-version 34 --version-code ${{ github.run_number }} --version-name "1.${{ github.run_number }}" build/res.zip
+          javac --release 8 -Xlint:-options -classpath "$AJ" -d build/classes $(find src -name '*.java')
+          "$BT/d8" --lib "$AJ" --min-api 21 --output build/dex $(find build/classes -name '*.class')
+          (cd build/dex && zip -q ../base.apk classes.dex)
+          "$BT/zipalign" -f -p 4 build/base.apk build/aligned.apk
+          "$BT/apksigner" sign --ks ../keystore.jks --ks-pass pass:tvtalk123 --key-pass pass:tvtalk123 --ks-key-alias tvtalk --out TVTalk.apk build/aligned.apk
+          ls -l TVTalk.apk
+
+      - name: Keep the signing key (so updates install over old versions)
+        run: |
+          if ! git ls-files --error-unmatch keystore.jks >/dev/null 2>&1; then
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add keystore.jks
+            git commit -m "Add signing key"
+            git push
+          fi
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ github.run_number }}" app/TVTalk.apk --title "TVTalk v${{ github.run_number }}" --notes "TVTalk build ${{ github.run_number }}" --latest
