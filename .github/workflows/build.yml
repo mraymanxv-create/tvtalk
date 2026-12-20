@@ -34,6 +34,7 @@ jobs:
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
               <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+              <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
               <application
                   android:label="TVTalk"
@@ -60,6 +61,10 @@ jobs:
                       android:name=".RelayService"
                       android:exported="false"
                       android:foregroundServiceType="remoteMessaging" />
+
+                  <receiver
+                      android:name=".InstallReceiver"
+                      android:exported="false" />
 
                   <receiver
                       android:name=".BootReceiver"
@@ -276,8 +281,36 @@ jobs:
               }
           }
           TVTALK_EOF_4
+          mkdir -p "$(dirname app/src/com/tvtalk/app/InstallReceiver.java)"
+          cat > app/src/com/tvtalk/app/InstallReceiver.java <<'TVTALK_EOF_5'
+          package com.tvtalk.app;
+
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.PackageInstaller;
+          import android.widget.Toast;
+
+          /** Receives the result of an in-app update install. */
+          public class InstallReceiver extends BroadcastReceiver {
+              @Override
+              public void onReceive(Context c, Intent i) {
+                  int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1);
+                  if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                      Intent conf = (Intent) i.getParcelableExtra(Intent.EXTRA_INTENT);
+                      if (conf != null) {
+                          conf.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          c.startActivity(conf);
+                      }
+                  } else if (st != PackageInstaller.STATUS_SUCCESS) {
+                      String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                      Toast.makeText(c, "فشل التحديث" + (msg == null ? "" : ": " + msg), Toast.LENGTH_LONG).show();
+                  }
+              }
+          }
+          TVTALK_EOF_5
           mkdir -p "$(dirname app/src/com/tvtalk/app/MainActivity.java)"
-          cat > app/src/com/tvtalk/app/MainActivity.java <<'TVTALK_EOF_5'
+          cat > app/src/com/tvtalk/app/MainActivity.java <<'TVTALK_EOF_6'
           package com.tvtalk.app;
 
           import android.app.Activity;
@@ -354,6 +387,7 @@ jobs:
               Ad ad;
               EditText input;
               TextView status;
+              TextView upd;
               LinearLayout panel;
               ScrollView panelScroll;
 
@@ -627,6 +661,13 @@ jobs:
                   NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                   if (nm != null) nm.cancel(2);
                   Net.presence("2");
+                  if (System.currentTimeMillis() - Updater.checkedAt > 30 * 60 * 1000L) {
+                      Updater.check(new Runnable() {
+                          public void run() {
+                              refresh();
+                          }
+                      });
+                  }
                   ticks = 0;
                   Store.UI.removeCallbacks(tick);
                   Store.UI.postDelayed(tick, 60000);
@@ -656,6 +697,15 @@ jobs:
                   status = label("…", tv ? 16 : 12, MUT, false);
                   titles.addView(status);
                   top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
+                  upd = button("⬆ تحديث", 0xFFE08A00, tv ? 20 : 15, new View.OnClickListener() {
+                      public void onClick(View v) {
+                          Updater.install();
+                      }
+                  });
+                  upd.setVisibility(View.GONE);
+                  LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(-2, -2);
+                  up.setMargins(dp(4), 0, dp(8), 0);
+                  top.addView(upd, up);
                   top.addView(button("☰", CHIP, tv ? 24 : 20, new View.OnClickListener() {
                       public void onClick(View v) {
                           showMenu();
@@ -779,6 +829,7 @@ jobs:
                       }
                   }
                   if (ch) Store.save();
+                  if (upd != null) upd.setVisibility(Updater.available() ? View.VISIBLE : View.GONE);
                   if (!Net.online) {
                       status.setText("⚠ لا يوجد اتصال بالخادم");
                       status.setTextColor(0xFFFF6B6B);
@@ -816,13 +867,13 @@ jobs:
                       bub.setPadding(dp(14), dp(8), dp(14), dp(6));
                       if (!m.mine) {
                           TextView n = label(m.name, tv ? 17 : 12, 0xFF7FE0D4, true);
-                          bub.addView(n);
+                          bub.addView(n, new LinearLayout.LayoutParams(-2, -2));
                       }
                       TextView tx = label(m.text, tv ? 26 : 16, TXT, false);
                       tx.setMaxWidth(dp(tv ? 720 : 280));
                       tx.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
                       tx.setTextAlignment(View.TEXT_ALIGNMENT_TEXT_START);
-                      bub.addView(tx);
+                      bub.addView(tx, new LinearLayout.LayoutParams(-2, -2));
                       String tick = "";
                       int tc = MUT;
                       if (m.mine) {
@@ -966,6 +1017,7 @@ jobs:
                   items.add("تغيير اسمي");
                   items.add("مسح المحادثة");
                   items.add("خادم الرسائل");
+                  items.add("تحقق من التحديث");
                   if (!tv) items.add("العمل في الخلفية (البطارية)");
                   items.add("إلغاء الربط");
                   String[] arr = items.toArray(new String[0]);
@@ -993,6 +1045,14 @@ jobs:
                                               Store.setServer(s);
                                               Net.abort();
                                           }
+                                      }
+                                  });
+                              } else if (it.equals("تحقق من التحديث")) {
+                                  toast("نسختك الحالية: " + Updater.current());
+                                  Updater.check(new Runnable() {
+                                      public void run() {
+                                          refresh();
+                                          toast(Updater.available() ? "توجد نسخة جديدة (" + Updater.latest + "): اضغط ⬆ تحديث" : "عندك آخر نسخة");
                                       }
                                   });
                               } else if (it.startsWith("العمل")) {
@@ -1092,9 +1152,9 @@ jobs:
                   super.onBackPressed();
               }
           }
-          TVTALK_EOF_5
+          TVTALK_EOF_6
           mkdir -p "$(dirname app/src/com/tvtalk/app/Msg.java)"
-          cat > app/src/com/tvtalk/app/Msg.java <<'TVTALK_EOF_6'
+          cat > app/src/com/tvtalk/app/Msg.java <<'TVTALK_EOF_7'
           package com.tvtalk.app;
 
           /** One chat message. st: 0 pending, 1 sent, 2 delivered, 3 read. */
@@ -1108,9 +1168,9 @@ jobs:
               boolean read;
               int st;
           }
-          TVTALK_EOF_6
+          TVTALK_EOF_7
           mkdir -p "$(dirname app/src/com/tvtalk/app/Net.java)"
-          cat > app/src/com/tvtalk/app/Net.java <<'TVTALK_EOF_7'
+          cat > app/src/com/tvtalk/app/Net.java <<'TVTALK_EOF_8'
           package com.tvtalk.app;
 
           import java.io.BufferedReader;
@@ -1342,9 +1402,9 @@ jobs:
                   }
               }
           }
-          TVTALK_EOF_7
+          TVTALK_EOF_8
           mkdir -p "$(dirname app/src/com/tvtalk/app/RelayService.java)"
-          cat > app/src/com/tvtalk/app/RelayService.java <<'TVTALK_EOF_8'
+          cat > app/src/com/tvtalk/app/RelayService.java <<'TVTALK_EOF_9'
           package com.tvtalk.app;
 
           import android.app.Notification;
@@ -1465,9 +1525,9 @@ jobs:
                   nm.notify(2, b.build());
               }
           }
-          TVTALK_EOF_8
+          TVTALK_EOF_9
           mkdir -p "$(dirname app/src/com/tvtalk/app/Store.java)"
-          cat > app/src/com/tvtalk/app/Store.java <<'TVTALK_EOF_9'
+          cat > app/src/com/tvtalk/app/Store.java <<'TVTALK_EOF_10'
           package com.tvtalk.app;
 
           import android.app.UiModeManager;
@@ -1729,7 +1789,144 @@ jobs:
                   if (r != null) UI.post(r);
               }
           }
-          TVTALK_EOF_9
+          TVTALK_EOF_10
+          mkdir -p "$(dirname app/src/com/tvtalk/app/Updater.java)"
+          cat > app/src/com/tvtalk/app/Updater.java <<'TVTALK_EOF_11'
+          package com.tvtalk.app;
+
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.PackageInstaller;
+          import android.os.Build;
+          import android.widget.Toast;
+          import java.io.BufferedReader;
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.io.InputStreamReader;
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          /** Looks for a newer release on GitHub and installs it from inside the app. */
+          final class Updater {
+              static final String REPO = "mraymanxv-create/tvtalk";
+              static volatile String url = "";
+              static volatile int latest = 0;
+              static volatile long checkedAt = 0;
+              static volatile boolean busy = false;
+
+              static int current() {
+                  try {
+                      return Store.app.getPackageManager().getPackageInfo(Store.app.getPackageName(), 0).versionCode;
+                  } catch (Exception e) {
+                      return 0;
+                  }
+              }
+
+              static boolean available() {
+                  return url.length() > 0 && latest > current();
+              }
+
+              static void toast(final String s) {
+                  Store.UI.post(new Runnable() {
+                      public void run() {
+                          Toast.makeText(Store.app, s, Toast.LENGTH_LONG).show();
+                      }
+                  });
+              }
+
+              static void check(final Runnable done) {
+                  checkedAt = System.currentTimeMillis();
+                  new Thread(new Runnable() {
+                      public void run() {
+                          HttpURLConnection c = null;
+                          try {
+                              c = (HttpURLConnection) new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
+                              c.setConnectTimeout(10000);
+                              c.setReadTimeout(15000);
+                              c.setRequestProperty("Accept", "application/vnd.github+json");
+                              BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+                              StringBuilder sb = new StringBuilder();
+                              String line;
+                              while ((line = r.readLine()) != null) sb.append(line);
+                              JSONObject j = new JSONObject(sb.toString());
+                              int n = Integer.parseInt(j.optString("tag_name", "").replaceAll("[^0-9]", ""));
+                              String u = "";
+                              JSONArray a = j.optJSONArray("assets");
+                              if (a != null) {
+                                  for (int i = 0; i < a.length(); i++) {
+                                      JSONObject x = a.getJSONObject(i);
+                                      if (x.optString("name").endsWith(".apk")) {
+                                          u = x.optString("browser_download_url");
+                                          break;
+                                      }
+                                  }
+                              }
+                              latest = n;
+                              url = u;
+                          } catch (Exception e) {
+                              // offline or rate limited: try again later
+                          } finally {
+                              if (c != null) c.disconnect();
+                          }
+                          if (done != null) Store.UI.post(done);
+                      }
+                  }).start();
+              }
+
+              static void install() {
+                  if (busy || !available()) return;
+                  busy = true;
+                  final String u = url;
+                  toast("جارٍ تنزيل التحديث…");
+                  new Thread(new Runnable() {
+                      public void run() {
+                          HttpURLConnection c = null;
+                          try {
+                              File f = new File(Store.app.getCacheDir(), "update.apk");
+                              c = (HttpURLConnection) new URL(u).openConnection();
+                              c.setConnectTimeout(15000);
+                              c.setReadTimeout(60000);
+                              InputStream in = c.getInputStream();
+                              FileOutputStream o = new FileOutputStream(f);
+                              byte[] buf = new byte[32768];
+                              int n;
+                              while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                              o.close();
+                              in.close();
+
+                              PackageInstaller pi = Store.app.getPackageManager().getPackageInstaller();
+                              PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                              int id = pi.createSession(sp);
+                              PackageInstaller.Session s = pi.openSession(id);
+                              OutputStream out = s.openWrite("tvtalk.apk", 0, f.length());
+                              FileInputStream fin = new FileInputStream(f);
+                              while ((n = fin.read(buf)) > 0) out.write(buf, 0, n);
+                              s.fsync(out);
+                              out.close();
+                              fin.close();
+                              Intent it = new Intent(Store.app, InstallReceiver.class);
+                              it.setAction("com.tvtalk.app.INSTALL_DONE");
+                              int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                              if (Build.VERSION.SDK_INT >= 31) flags |= 0x2000000; // FLAG_MUTABLE
+                              PendingIntent pend = PendingIntent.getBroadcast(Store.app, id, it, flags);
+                              s.commit(pend.getIntentSender());
+                          } catch (Exception e) {
+                              toast("تعذّر التحديث، حاول لاحقًا");
+                          } finally {
+                              if (c != null) c.disconnect();
+                              busy = false;
+                          }
+                      }
+                  }).start();
+              }
+          }
+          TVTALK_EOF_11
 
       - name: Build APK
         run: |
