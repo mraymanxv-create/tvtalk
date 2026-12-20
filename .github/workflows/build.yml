@@ -18,1915 +18,322 @@ jobs:
         run: |
           set -e
           mkdir -p app
-          mkdir -p "$(dirname app/AndroidManifest.xml)"
-          cat > app/AndroidManifest.xml <<'TVTALK_EOF_0'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-              package="com.tvtalk.app">
-
-              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-              <uses-feature android:name="android.software.leanback" android:required="false" />
-
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-              <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-              <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
-              <application
-                  android:label="TVTalk"
-                  android:icon="@mipmap/ic_launcher"
-                  android:banner="@drawable/banner"
-                  android:theme="@style/AppTheme"
-                  android:supportsRtl="true"
-                  android:allowBackup="false">
-
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true"
-                      android:launchMode="singleTask"
-                      android:windowSoftInputMode="stateHidden|adjustResize"
-                      android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|smallestScreenSize|density|fontScale|locale|layoutDirection">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                          <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-
-                  <service
-                      android:name=".RelayService"
-                      android:exported="false"
-                      android:foregroundServiceType="remoteMessaging" />
-
-                  <receiver
-                      android:name=".InstallReceiver"
-                      android:exported="false" />
-
-                  <receiver
-                      android:name=".BootReceiver"
-                      android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.BOOT_COMPLETED" />
-                      </intent-filter>
-                  </receiver>
-              </application>
-          </manifest>
-          TVTALK_EOF_0
-          mkdir -p "$(dirname app/res/values/styles.xml)"
-          cat > app/res/values/styles.xml <<'TVTALK_EOF_1'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
-                  <item name="android:windowBackground">#0E1621</item>
-                  <item name="android:statusBarColor">#0E1621</item>
-                  <item name="android:navigationBarColor">#0E1621</item>
-              </style>
-          </resources>
-          TVTALK_EOF_1
-          mkdir -p "$(dirname app/gen_icons.py)"
-          cat > app/gen_icons.py <<'TVTALK_EOF_2'
-          import os
-          from PIL import Image, ImageDraw, ImageFont
-
-          SS = 4  # supersampling
-
-
-          def grad(w, h, top, bottom):
-              g = Image.new("RGB", (1, h))
-              for y in range(h):
-                  t = y / max(1, h - 1)
-                  g.putpixel((0, y), tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3)))
-              return g.resize((w, h))
-
-
-          def icon(size, rounded=True):
-              W = size * SS
-              base = grad(W, W, (14, 30, 52), (10, 84, 92)).convert("RGBA")
-              d = ImageDraw.Draw(base)
-
-              def R(x0, y0, x1, y1):
-                  return [x0 * W, y0 * W, x1 * W, y1 * W]
-
-              # TV body + screen
-              d.rounded_rectangle(R(.12, .20, .88, .70), radius=.075 * W, fill=(226, 238, 250))
-              d.rounded_rectangle(R(.155, .245, .845, .655), radius=.05 * W, fill=(9, 22, 38))
-              # stand
-              d.rounded_rectangle(R(.43, .70, .57, .775), radius=.01 * W, fill=(226, 238, 250))
-              d.rounded_rectangle(R(.30, .765, .70, .815), radius=.025 * W, fill=(226, 238, 250))
-              # signal arcs around the phone
-              arc = (46, 230, 200)
-              for k, (rx, wd) in enumerate([(.17, .016), (.25, .016)]):
-                  cx, cy = .5, .45
-                  for side in (0, 1):
-                      box = R(cx - rx, cy - rx, cx + rx, cy + rx)
-                      if side == 0:
-                          d.arc(box, 150, 210, fill=arc, width=int(wd * W))
-                      else:
-                          d.arc(box, -30, 30, fill=arc, width=int(wd * W))
-              # phone in the middle of the screen
-              d.rounded_rectangle(R(.425, .295, .575, .605), radius=.03 * W, fill=(255, 255, 255))
-              d.rounded_rectangle(R(.438, .322, .562, .578), radius=.018 * W, fill=(31, 200, 176))
-              d.rounded_rectangle(R(.47, .303, .53, .313), radius=.005 * W, fill=(150, 165, 180))
-              # tiny chat bubbles on the phone screen
-              d.rounded_rectangle(R(.452, .35, .53, .39), radius=.012 * W, fill=(255, 255, 255))
-              d.rounded_rectangle(R(.47, .41, .548, .45), radius=.012 * W, fill=(14, 60, 70))
-              img = base.resize((size, size), Image.LANCZOS)
-              if rounded:
-                  m = Image.new("L", (W, W), 0)
-                  ImageDraw.Draw(m).rounded_rectangle([0, 0, W - 1, W - 1], radius=int(.22 * W), fill=255)
-                  m = m.resize((size, size), Image.LANCZOS)
-                  img.putalpha(m)
-              return img
-
-
-          def banner():
-              w, h = 640, 360
-              b = grad(w, h, (14, 30, 52), (10, 84, 92)).convert("RGBA")
-              ic = icon(250, rounded=True)
-              b.alpha_composite(ic, (60, 55))
-              d = ImageDraw.Draw(b)
-              font = None
-              for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                        "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"):
-                  if os.path.exists(p):
-                      font = ImageFont.truetype(p, 68)
-                      break
-              if font is not None:
-                  d.text((330, 140), "TVTalk", font=font, fill=(234, 240, 246))
-              return b.convert("RGB")
-
-
-          os.makedirs("res/mipmap-xxxhdpi", exist_ok=True)
-          os.makedirs("res/drawable-xhdpi", exist_ok=True)
-          icon(192).save("res/mipmap-xxxhdpi/ic_launcher.png")
-          banner().save("res/drawable-xhdpi/banner.png")
-          print("icons ok")
-          TVTALK_EOF_2
-          mkdir -p "$(dirname app/src/com/tvtalk/app/BootReceiver.java)"
-          cat > app/src/com/tvtalk/app/BootReceiver.java <<'TVTALK_EOF_3'
-          package com.tvtalk.app;
-
-          import android.content.BroadcastReceiver;
-          import android.content.Context;
-          import android.content.Intent;
-          import android.os.Build;
-
-          /** Restarts the background connection after the device boots. */
-          public class BootReceiver extends BroadcastReceiver {
-              @Override
-              public void onReceive(Context c, Intent i) {
-                  try {
-                      Store.init(c);
-                      if (Store.secret().length() > 0) {
-                          Intent s = new Intent(c, RelayService.class);
-                          if (Build.VERSION.SDK_INT >= 26) {
-                              c.startForegroundService(s);
-                          } else {
-                              c.startService(s);
-                          }
-                      }
-                  } catch (Exception e) {
-                      // ignore
-                  }
-              }
-          }
-          TVTALK_EOF_3
-          mkdir -p "$(dirname app/src/com/tvtalk/app/Crypto.java)"
-          cat > app/src/com/tvtalk/app/Crypto.java <<'TVTALK_EOF_4'
-          package com.tvtalk.app;
-
-          import android.util.Base64;
-          import java.security.MessageDigest;
-          import java.security.SecureRandom;
-          import java.util.Locale;
-          import javax.crypto.Cipher;
-          import javax.crypto.spec.GCMParameterSpec;
-          import javax.crypto.spec.SecretKeySpec;
-
-          /** Pairing code -> hidden room name + AES-GCM key. The relay server only sees ciphertext. */
-          final class Crypto {
-              static final String AL = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-              private static final SecureRandom RND = new SecureRandom();
-
-              static String newSecret() {
-                  StringBuilder b = new StringBuilder();
-                  for (int i = 0; i < 16; i++) b.append(AL.charAt(RND.nextInt(AL.length())));
-                  return b.toString();
-              }
-
-              static String norm(String s) {
-                  StringBuilder b = new StringBuilder();
-                  String u = s == null ? "" : s.toUpperCase(Locale.ROOT);
-                  for (int i = 0; i < u.length(); i++) {
-                      char c = u.charAt(i);
-                      if (AL.indexOf(c) >= 0) b.append(c);
-                  }
-                  return b.toString();
-              }
-
-              static String pretty(String s) {
-                  StringBuilder b = new StringBuilder();
-                  for (int i = 0; i < s.length(); i++) {
-                      if (i > 0 && i % 4 == 0) b.append('-');
-                      b.append(s.charAt(i));
-                  }
-                  return b.toString();
-              }
-
-              private static byte[] sha(String s) {
-                  try {
-                      return MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"));
-                  } catch (Exception e) {
-                      throw new RuntimeException(e);
-                  }
-              }
-
-              static String topic(String secret) {
-                  byte[] h = sha("room:" + secret);
-                  StringBuilder b = new StringBuilder("tvt");
-                  for (int i = 0; i < 20; i++) b.append(String.format(Locale.US, "%02x", h[i] & 0xff));
-                  return b.toString();
-              }
-
-              private static byte[] key(String secret) {
-                  return sha("key:" + secret);
-              }
-
-              static String enc(String secret, String plain) throws Exception {
-                  byte[] iv = new byte[12];
-                  RND.nextBytes(iv);
-                  Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-                  c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key(secret), "AES"), new GCMParameterSpec(128, iv));
-                  byte[] ct = c.doFinal(plain.getBytes("UTF-8"));
-                  byte[] out = new byte[12 + ct.length];
-                  System.arraycopy(iv, 0, out, 0, 12);
-                  System.arraycopy(ct, 0, out, 12, ct.length);
-                  return Base64.encodeToString(out, Base64.NO_WRAP);
-              }
-
-              static String dec(String secret, String b64) {
-                  try {
-                      byte[] in = Base64.decode(b64.trim(), Base64.DEFAULT);
-                      if (in.length < 29) return null;
-                      Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-                      c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key(secret), "AES"), new GCMParameterSpec(128, in, 0, 12));
-                      return new String(c.doFinal(in, 12, in.length - 12), "UTF-8");
-                  } catch (Exception e) {
-                      return null;
-                  }
-              }
-          }
-          TVTALK_EOF_4
-          mkdir -p "$(dirname app/src/com/tvtalk/app/InstallReceiver.java)"
-          cat > app/src/com/tvtalk/app/InstallReceiver.java <<'TVTALK_EOF_5'
-          package com.tvtalk.app;
-
-          import android.content.BroadcastReceiver;
-          import android.content.Context;
-          import android.content.Intent;
-          import android.content.pm.PackageInstaller;
-          import android.widget.Toast;
-
-          /** Receives the result of an in-app update install. */
-          public class InstallReceiver extends BroadcastReceiver {
-              @Override
-              public void onReceive(Context c, Intent i) {
-                  int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1);
-                  if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                      Intent conf = (Intent) i.getParcelableExtra(Intent.EXTRA_INTENT);
-                      if (conf != null) {
-                          conf.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                          c.startActivity(conf);
-                      }
-                  } else if (st != PackageInstaller.STATUS_SUCCESS) {
-                      String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                      Toast.makeText(c, "فشل التحديث" + (msg == null ? "" : ": " + msg), Toast.LENGTH_LONG).show();
-                  }
-              }
-          }
-          TVTALK_EOF_5
-          mkdir -p "$(dirname app/src/com/tvtalk/app/MainActivity.java)"
-          cat > app/src/com/tvtalk/app/MainActivity.java <<'TVTALK_EOF_6'
-          package com.tvtalk.app;
-
-          import android.app.Activity;
-          import android.app.AlertDialog;
-          import android.app.NotificationManager;
-          import android.content.Context;
-          import android.content.Intent;
-          import android.content.pm.PackageManager;
-          import android.graphics.Color;
-          import android.graphics.Typeface;
-          import android.graphics.drawable.Drawable;
-          import android.graphics.drawable.GradientDrawable;
-          import android.graphics.drawable.StateListDrawable;
-          import android.net.Uri;
-          import android.os.Build;
-          import android.os.Bundle;
-          import android.text.Editable;
-          import android.text.InputType;
-          import android.util.TypedValue;
-          import android.view.Gravity;
-          import android.view.KeyEvent;
-          import android.view.View;
-          import android.view.ViewGroup;
-          import android.view.inputmethod.EditorInfo;
-          import android.widget.BaseAdapter;
-          import android.widget.EditText;
-          import android.widget.HorizontalScrollView;
-          import android.widget.LinearLayout;
-          import android.widget.ListView;
-          import android.widget.ScrollView;
-          import android.widget.TextView;
-          import android.widget.Toast;
-          import java.text.SimpleDateFormat;
-          import java.util.ArrayList;
-          import java.util.Date;
-          import java.util.List;
-          import java.util.Locale;
-
-          public class MainActivity extends Activity {
-              static final int BG = 0xFF0E1621;
-              static final int SURF = 0xFF17212B;
-              static final int FIELD = 0xFF1E2B3A;
-              static final int ACC = 0xFF2AB3A6;
-              static final int CHIP = 0xFF2B3E55;
-              static final int TXT = 0xFFEAF0F6;
-              static final int MUT = 0xFF8A9BAE;
-              static final int MINE = 0xFF176B5D;
-              static final int THEIRS = 0xFF243447;
-
-              static final String[] QR = {
-                  "واخا 👍", "تمام ✅", "شوية وجي", "عيّط ليا", "شكرا 🙏",
-                  "فين نتي؟", "ماشي مشكل", "بسلامة 👋", "😂"
-              };
-
-              static final String[] EMO = {
-                  "😀", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔",
-                  "😢", "😭", "😡", "😴", "🥳", "😇", "🤗", "🙄",
-                  "😬", "😱", "🤩", "😋", "👍", "👎", "👏", "🙏",
-                  "💪", "👌", "✌️", "🤝", "❤️", "💔", "🔥", "⭐",
-                  "🎉", "🌹", "☕", "🍽️", "🍕", "🏠", "📞", "⏰",
-                  "✅", "❌", "🚗", "📺", "📱", "🎧", "🌙", "☀️"
-              };
-
-              static final String[] AR_ROWS = {"ضصثقفغعهخحج", "شسيبلاتنمكط", "ئءؤرىةوزظدذ", "1234567890"};
-              static final String[] EN_ROWS = {"qwertyuiop", "asdfghjkl", "zxcvbnm", "1234567890"};
-
-              boolean tv;
-              float dens;
-              int screen;
-              int panelMode;
-              int lastCount = -1;
-
-              ListView list;
-              Ad ad;
-              EditText input;
-              TextView status;
-              TextView upd;
-              LinearLayout panel;
-              ScrollView panelScroll;
-
-              @Override
-              protected void onCreate(Bundle b) {
-                  super.onCreate(b);
-                  Store.init(this);
-                  tv = Store.isTv();
-                  dens = getResources().getDisplayMetrics().density;
-                  if (Store.name().length() == 0) {
-                      showName();
-                  } else if (Store.secret().length() == 0) {
-                      showPair();
-                  } else {
-                      showChat();
-                  }
-              }
-
-              @Override
-              protected void onResume() {
-                  super.onResume();
-                  if (screen == 2) enterChat();
-              }
-
-              @Override
-              protected void onPause() {
-                  super.onPause();
-                  boolean was = Store.chatVisible;
-                  Store.chatVisible = false;
-                  Store.listener = null;
-                  Store.UI.removeCallbacks(tick);
-                  if (was && screen == 2) Net.presence("0");
-              }
-
-              int ticks;
-              final Runnable tick = new Runnable() {
-                  public void run() {
-                      if (!Store.chatVisible) return;
-                      ticks++;
-                      if (ticks % 4 == 0) Net.presence("1");
-                      refresh();
-                      Store.UI.postDelayed(this, 60000);
-                  }
-              };
-
-              // ---------- small UI helpers ----------
-
-              int dp(int v) {
-                  return (int) (v * dens + 0.5f);
-              }
-
-              int lighten(int c) {
-                  int r = Math.min(255, (int) (Color.red(c) * 0.8f + 255 * 0.2f));
-                  int g = Math.min(255, (int) (Color.green(c) * 0.8f + 255 * 0.2f));
-                  int bl = Math.min(255, (int) (Color.blue(c) * 0.8f + 255 * 0.2f));
-                  return Color.rgb(r, g, bl);
-              }
-
-              Drawable bg(int fill, int rad) {
-                  StateListDrawable s = new StateListDrawable();
-                  GradientDrawable f = new GradientDrawable();
-                  f.setColor(lighten(fill));
-                  f.setCornerRadius(dp(rad));
-                  f.setStroke(dp(3), 0xFFFFFFFF);
-                  GradientDrawable p = new GradientDrawable();
-                  p.setColor(lighten(fill));
-                  p.setCornerRadius(dp(rad));
-                  GradientDrawable n = new GradientDrawable();
-                  n.setColor(fill);
-                  n.setCornerRadius(dp(rad));
-                  s.addState(new int[]{android.R.attr.state_focused}, f);
-                  s.addState(new int[]{android.R.attr.state_pressed}, p);
-                  s.addState(new int[]{}, n);
-                  return s;
-              }
-
-              TextView label(String s, float size, int color, boolean bold) {
-                  TextView t = new TextView(this);
-                  t.setText(s);
-                  t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
-                  t.setTextColor(color);
-                  if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-                  return t;
-              }
-
-              TextView button(String s, int fill, float size, View.OnClickListener l) {
-                  TextView t = label(s, size, Color.WHITE, true);
-                  t.setGravity(Gravity.CENTER);
-                  t.setPadding(dp(16), dp(tv ? 12 : 10), dp(16), dp(tv ? 12 : 10));
-                  t.setBackground(bg(fill, 14));
-                  t.setFocusable(true);
-                  t.setClickable(true);
-                  t.setOnClickListener(l);
-                  return t;
-              }
-
-              EditText field(String hint, float size) {
-                  EditText e = new EditText(this);
-                  e.setHint(hint);
-                  e.setHintTextColor(MUT);
-                  e.setTextColor(TXT);
-                  e.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
-                  e.setBackground(bg(FIELD, 14));
-                  e.setPadding(dp(14), dp(10), dp(14), dp(10));
-                  e.setSingleLine(true);
-                  e.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
-                  return e;
-              }
-
-              LinearLayout column() {
-                  LinearLayout l = new LinearLayout(this);
-                  l.setOrientation(LinearLayout.VERTICAL);
-                  return l;
-              }
-
-              LinearLayout hrow() {
-                  LinearLayout l = new LinearLayout(this);
-                  l.setOrientation(LinearLayout.HORIZONTAL);
-                  return l;
-              }
-
-              LinearLayout.LayoutParams lp(int w, int h, int top) {
-                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
-                  p.topMargin = dp(top);
-                  return p;
-              }
-
-              int boxW() {
-                  return tv ? dp(560) : ViewGroup.LayoutParams.MATCH_PARENT;
-              }
-
-              void setScreen(View content) {
-                  ScrollView sv = new ScrollView(this);
-                  sv.setFillViewport(true);
-                  sv.setBackgroundColor(BG);
-                  sv.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                  sv.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                  setContentView(sv);
-              }
-
-              void toast(String s) {
-                  Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
-              }
-
-              // ---------- setup screens ----------
-
-              void showName() {
-                  screen = 0;
-                  LinearLayout c = column();
-                  c.setGravity(Gravity.CENTER_HORIZONTAL);
-                  c.setPadding(dp(28), dp(tv ? 40 : 70), dp(28), dp(28));
-                  c.addView(label("TVTalk", tv ? 54 : 40, ACC, true));
-                  c.addView(label("دردشة بين الهاتف والتلفاز", tv ? 24 : 16, MUT, false), lp(-2, -2, 6));
-                  c.addView(label(tv ? "هذا الجهاز: تلفاز 📺" : "هذا الجهاز: هاتف 📱", tv ? 22 : 15, TXT, false), lp(-2, -2, 28));
-                  final EditText name = field("اكتب اسمك (يراه الطرف الآخر)", tv ? 24 : 17);
-                  name.setText(Store.name());
-                  name.setImeOptions(EditorInfo.IME_ACTION_DONE);
-                  c.addView(name, lp(boxW(), -2, 16));
-                  final Runnable go = new Runnable() {
-                      public void run() {
-                          String n = name.getText().toString().trim();
-                          if (n.length() == 0) {
-                              toast("اكتب اسمك أولًا");
-                              return;
-                          }
-                          if (n.length() > 20) n = n.substring(0, 20);
-                          Store.setName(n);
-                          if (Store.secret().length() == 0) showPair(); else showChat();
-                      }
-                  };
-                  name.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-                      public boolean onEditorAction(TextView v, int a, KeyEvent e) {
-                          go.run();
-                          return true;
-                      }
-                  });
-                  c.addView(button("متابعة", ACC, tv ? 24 : 18, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          go.run();
-                      }
-                  }), lp(boxW(), -2, 16));
-                  setScreen(c);
-              }
-
-              void showPair() {
-                  screen = 1;
-                  LinearLayout c = column();
-                  c.setGravity(Gravity.CENTER_HORIZONTAL);
-                  c.setPadding(dp(28), dp(tv ? 40 : 70), dp(28), dp(28));
-                  c.addView(label("ربط الجهازين", tv ? 40 : 30, ACC, true));
-                  c.addView(label(tv ? "أنشئ رمزًا هنا ثم اكتبه في الهاتف" : "اكتب الرمز الظاهر على التلفاز", tv ? 22 : 16, MUT, false), lp(-2, -2, 8));
-                  final EditText code = field("XXXX-XXXX-XXXX-XXXX", tv ? 26 : 20);
-                  code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-                  code.setGravity(Gravity.CENTER);
-                  code.setTextDirection(View.TEXT_DIRECTION_LTR);
-                  TextView join = button("ربط بهذا الرمز", ACC, tv ? 24 : 18, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          String s = Crypto.norm(code.getText().toString());
-                          if (s.length() != 16) {
-                              toast("الرمز 16 خانة (حروف وأرقام)");
-                              return;
-                          }
-                          Store.setSecret(s);
-                          showChat();
-                      }
-                  });
-                  TextView create = button("إنشاء رمز جديد", tv ? ACC : CHIP, tv ? 24 : 18, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          Store.setSecret(Crypto.newSecret());
-                          showCreated();
-                      }
-                  });
-                  if (tv) {
-                      c.addView(create, lp(boxW(), -2, 24));
-                      c.addView(label("أو إذا كان عندك رمز من جهاز آخر:", 18, MUT, false), lp(-2, -2, 28));
-                      c.addView(code, lp(boxW(), -2, 10));
-                      c.addView(join, lp(boxW(), -2, 12));
-                  } else {
-                      c.addView(code, lp(boxW(), -2, 24));
-                      c.addView(join, lp(boxW(), -2, 12));
-                      c.addView(label("لا يوجد رمز بعد؟", 15, MUT, false), lp(-2, -2, 28));
-                      c.addView(create, lp(boxW(), -2, 10));
-                  }
-                  setScreen(c);
-              }
-
-              void showCreated() {
-                  screen = 1;
-                  ensureService();
-                  LinearLayout c = column();
-                  c.setGravity(Gravity.CENTER_HORIZONTAL);
-                  c.setPadding(dp(28), dp(tv ? 40 : 70), dp(28), dp(28));
-                  c.addView(label("رمز الربط", tv ? 36 : 28, ACC, true));
-                  TextView code = label(Crypto.pretty(Store.secret()), tv ? 48 : 30, TXT, true);
-                  code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-                  code.setTextDirection(View.TEXT_DIRECTION_LTR);
-                  code.setGravity(Gravity.CENTER);
-                  code.setPadding(dp(18), dp(18), dp(18), dp(18));
-                  code.setBackground(bg(FIELD, 16));
-                  c.addView(code, lp(-2, -2, 24));
-                  TextView how = label("في الهاتف: افتح TVTalk ← اكتب هذا الرمز ← ربط.\nالرمز سرّي: من يملكه فقط يقرأ الرسائل.", tv ? 22 : 15, MUT, false);
-                  how.setGravity(Gravity.CENTER);
-                  c.addView(how, lp(-2, -2, 22));
-                  c.addView(button("فتح الدردشة", ACC, tv ? 24 : 18, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          showChat();
-                      }
-                  }), lp(boxW(), -2, 26));
-                  setScreen(c);
-              }
-
-              // ---------- chat ----------
-
-              void ensureService() {
-                  if (Store.secret().length() == 0) return;
-                  Intent i = new Intent(this, RelayService.class);
-                  try {
-                      if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
-                  } catch (Exception e) {
-                      // will retry next time the app opens
-                  }
-              }
-
-              void enterChat() {
-                  Store.chatVisible = true;
-                  Store.listener = new Runnable() {
-                      public void run() {
-                          refresh();
-                      }
-                  };
-                  NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                  if (nm != null) nm.cancel(2);
-                  Net.presence("2");
-                  if (System.currentTimeMillis() - Updater.checkedAt > 30 * 60 * 1000L) {
-                      Updater.check(new Runnable() {
-                          public void run() {
-                              refresh();
-                          }
-                      });
-                  }
-                  ticks = 0;
-                  Store.UI.removeCallbacks(tick);
-                  Store.UI.postDelayed(tick, 60000);
-                  refresh();
-              }
-
-              void showChat() {
-                  screen = 2;
-                  lastCount = -1;
-                  panelMode = 0;
-                  ensureService();
-                  if (!tv && Build.VERSION.SDK_INT >= 33
-                          && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7);
-                  }
-
-                  LinearLayout root = column();
-                  root.setBackgroundColor(BG);
-                  root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-
-                  LinearLayout top = hrow();
-                  top.setGravity(Gravity.CENTER_VERTICAL);
-                  top.setBackgroundColor(SURF);
-                  top.setPadding(dp(14), dp(6), dp(10), dp(6));
-                  LinearLayout titles = column();
-                  titles.addView(label("TVTalk", tv ? 26 : 20, TXT, true));
-                  status = label("…", tv ? 16 : 12, MUT, false);
-                  titles.addView(status);
-                  top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
-                  upd = button("⬆ تحديث", 0xFFE08A00, tv ? 20 : 15, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          Updater.install();
-                      }
-                  });
-                  upd.setVisibility(View.GONE);
-                  LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(-2, -2);
-                  up.setMargins(dp(4), 0, dp(8), 0);
-                  top.addView(upd, up);
-                  top.addView(button("☰", CHIP, tv ? 24 : 20, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          showMenu();
-                      }
-                  }));
-                  root.addView(top, new LinearLayout.LayoutParams(-1, -2));
-
-                  list = new ListView(this);
-                  list.setDivider(null);
-                  list.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-                  list.setStackFromBottom(false);
-                  ad = new Ad();
-                  list.setAdapter(ad);
-                  root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
-
-                  HorizontalScrollView hs = new HorizontalScrollView(this);
-                  hs.setHorizontalScrollBarEnabled(false);
-                  LinearLayout chips = hrow();
-                  chips.setPadding(dp(6), dp(4), dp(6), dp(4));
-                  for (int i = 0; i < QR.length; i++) {
-                      final String q = QR[i];
-                      String t = tv ? (i + 1) + "  " + q : q;
-                      TextView ch = button(t, CHIP, tv ? 20 : 15, new View.OnClickListener() {
-                          public void onClick(View v) {
-                              sendText(q);
-                          }
-                      });
-                      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
-                      p.setMargins(dp(4), 0, dp(4), 0);
-                      chips.addView(ch, p);
-                  }
-                  hs.addView(chips);
-                  root.addView(hs, new LinearLayout.LayoutParams(-1, -2));
-
-                  panel = column();
-                  panelScroll = new ScrollView(this);
-                  panelScroll.setBackgroundColor(SURF);
-                  panelScroll.setVisibility(View.GONE);
-                  panelScroll.addView(panel);
-                  root.addView(panelScroll, new LinearLayout.LayoutParams(-1, dp(tv ? 230 : 200)));
-
-                  LinearLayout bar = hrow();
-                  bar.setGravity(Gravity.CENTER_VERTICAL);
-                  bar.setBackgroundColor(SURF);
-                  bar.setPadding(dp(8), dp(8), dp(8), dp(8));
-                  LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-                  sp.setMargins(dp(3), 0, dp(3), 0);
-                  bar.addView(button("😊", CHIP, tv ? 24 : 22, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          togglePanel(1);
-                      }
-                  }), sp);
-                  if (tv) {
-                      bar.addView(button("ع", CHIP, 24, new View.OnClickListener() {
-                          public void onClick(View v) {
-                              togglePanel(2);
-                          }
-                      }), sp);
-                  }
-                  input = field("اكتب رسالة…", tv ? 24 : 17);
-                  input.setImeOptions(EditorInfo.IME_ACTION_SEND);
-                  input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-                      public boolean onEditorAction(TextView v, int a, KeyEvent e) {
-                          sendFromInput();
-                          return true;
-                      }
-                  });
-                  bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1f));
-                  bar.addView(button("إرسال", ACC, tv ? 22 : 17, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          sendFromInput();
-                      }
-                  }), sp);
-                  root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-
-                  setContentView(root);
-                  enterChat();
-                  if (tv) input.requestFocus();
-              }
-
-              void sendFromInput() {
-                  String t = input.getText().toString();
-                  input.setText("");
-                  sendText(t);
-              }
-
-              void sendText(String t) {
-                  t = t.trim();
-                  if (t.length() == 0) return;
-                  if (t.length() > 600) t = t.substring(0, 600);
-                  Msg m = new Msg();
-                  m.id = Store.newId();
-                  m.dev = Store.dev();
-                  m.name = Store.name();
-                  m.text = t;
-                  m.ts = System.currentTimeMillis();
-                  m.mine = true;
-                  m.read = true;
-                  m.st = 0;
-                  Store.add(m);
-                  Net.send(m);
-                  refresh();
-              }
-
-              void refresh() {
-                  if (screen != 2 || ad == null) return;
-                  List<Msg> s = Store.snapshot();
-                  boolean grew = s.size() != lastCount;
-                  lastCount = s.size();
-                  ad.items = s;
-                  ad.notifyDataSetChanged();
-                  if (grew && s.size() > 0) list.setSelection(s.size() - 1);
-                  boolean ch = false;
-                  if (Store.chatVisible) {
-                      for (Msg m : s) {
-                          if (!m.mine && !m.read) {
-                              m.read = true;
-                              Net.ctl("r", m.id);
-                              ch = true;
-                          }
-                      }
-                  }
-                  if (ch) Store.save();
-                  if (upd != null) upd.setVisibility(Updater.available() ? View.VISIBLE : View.GONE);
-                  if (!Net.online) {
-                      status.setText("⚠ لا يوجد اتصال بالخادم");
-                      status.setTextColor(0xFFFF6B6B);
-                  } else {
-                      status.setText(Store.statusLine());
-                      status.setTextColor(Store.peerOnline() ? 0xFF4CD964 : MUT);
-                  }
-              }
-
-              class Ad extends BaseAdapter {
-                  List<Msg> items = new ArrayList<Msg>();
-                  final SimpleDateFormat fmt = new SimpleDateFormat("HH:mm", Locale.US);
-
-                  public int getCount() {
-                      return items.size();
-                  }
-
-                  public Object getItem(int i) {
-                      return items.get(i);
-                  }
-
-                  public long getItemId(int i) {
-                      return i;
-                  }
-
-                  public View getView(int p, View cv, ViewGroup parent) {
-                      Msg m = items.get(p);
-                      LinearLayout row = column();
-                      row.setPadding(dp(10), dp(4), dp(10), dp(4));
-                      LinearLayout bub = column();
-                      GradientDrawable g = new GradientDrawable();
-                      g.setColor(m.mine ? MINE : THEIRS);
-                      g.setCornerRadius(dp(16));
-                      bub.setBackground(g);
-                      bub.setPadding(dp(14), dp(8), dp(14), dp(6));
-                      if (!m.mine) {
-                          TextView n = label(m.name, tv ? 17 : 12, 0xFF7FE0D4, true);
-                          bub.addView(n, new LinearLayout.LayoutParams(-2, -2));
-                      }
-                      TextView tx = label(m.text, tv ? 26 : 16, TXT, false);
-                      tx.setMaxWidth(dp(tv ? 720 : 280));
-                      tx.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
-                      tx.setTextAlignment(View.TEXT_ALIGNMENT_TEXT_START);
-                      bub.addView(tx, new LinearLayout.LayoutParams(-2, -2));
-                      String tick = "";
-                      int tc = MUT;
-                      if (m.mine) {
-                          tick = m.st == 0 ? "  …" : (m.st == 1 ? "  ✓" : "  ✓✓");
-                          if (m.st == 3) tc = 0xFF53BDEB;
-                      }
-                      TextView meta = label(fmt.format(new Date(m.ts)) + tick, tv ? 15 : 11, tc, false);
-                      meta.setTextDirection(View.TEXT_DIRECTION_LTR);
-                      LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, -2);
-                      mp.gravity = Gravity.END;
-                      bub.addView(meta, mp);
-                      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-                      lp.gravity = m.mine ? Gravity.START : Gravity.END;
-                      row.addView(bub, lp);
-                      return row;
-                  }
-              }
-
-              // ---------- emoji + Arabic keyboard panel ----------
-
-              void togglePanel(int mode) {
-                  panelMode = (panelMode == mode) ? 0 : mode;
-                  renderPanel();
-              }
-
-              void renderPanel() {
-                  panel.removeAllViews();
-                  if (panelMode == 0) {
-                      panelScroll.setVisibility(View.GONE);
-                      return;
-                  }
-                  panelScroll.setVisibility(View.VISIBLE);
-                  if (panelMode == 1) buildEmoji(); else buildKeys(panelMode == 2);
-              }
-
-              TextView key(String s, float size, float w, View.OnClickListener l) {
-                  TextView t = label(s, size, TXT, false);
-                  t.setGravity(Gravity.CENTER);
-                  t.setBackground(bg(FIELD, 8));
-                  t.setFocusable(true);
-                  t.setClickable(true);
-                  t.setOnClickListener(l);
-                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(tv ? 52 : 46), w);
-                  p.setMargins(dp(2), dp(2), dp(2), dp(2));
-                  t.setLayoutParams(p);
-                  return t;
-              }
-
-              void buildEmoji() {
-                  for (int r = 0; r < EMO.length; r += 8) {
-                      LinearLayout row = hrow();
-                      for (int i = r; i < Math.min(r + 8, EMO.length); i++) {
-                          final String e = EMO[i];
-                          row.addView(key(e, tv ? 26 : 24, 1f, new View.OnClickListener() {
-                              public void onClick(View v) {
-                                  insert(e);
-                              }
-                          }));
-                      }
-                      panel.addView(row);
-                  }
-              }
-
-              void buildKeys(final boolean ar) {
-                  String[] rows = ar ? AR_ROWS : EN_ROWS;
-                  for (int r = 0; r < rows.length; r++) {
-                      LinearLayout row = hrow();
-                      if (!ar) row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-                      String letters = rows[r];
-                      for (int i = 0; i < letters.length(); i++) {
-                          final String ch = letters.substring(i, i + 1);
-                          row.addView(key(ch, tv ? 24 : 22, 1f, new View.OnClickListener() {
-                              public void onClick(View v) {
-                                  insert(ch);
-                              }
-                          }));
-                      }
-                      panel.addView(row);
-                  }
-                  LinearLayout last = hrow();
-                  last.addView(key(ar ? "EN" : "ع", tv ? 20 : 18, 1.4f, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          panelMode = ar ? 3 : 2;
-                          renderPanel();
-                      }
-                  }));
-                  last.addView(key("مسافة", tv ? 20 : 18, 4f, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          insert(" ");
-                      }
-                  }));
-                  last.addView(key("⌫", tv ? 24 : 22, 1.4f, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          backspace();
-                      }
-                  }));
-                  last.addView(key(".", tv ? 24 : 22, 1f, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          insert(".");
-                      }
-                  }));
-                  last.addView(key(ar ? "؟" : "?", tv ? 24 : 22, 1f, new View.OnClickListener() {
-                      public void onClick(View v) {
-                          insert(ar ? "؟" : "?");
-                      }
-                  }));
-                  panel.addView(last);
-              }
-
-              void insert(String x) {
-                  int s = Math.max(0, input.getSelectionStart());
-                  int e = Math.max(0, input.getSelectionEnd());
-                  int a = Math.min(s, e);
-                  input.getText().replace(a, Math.max(s, e), x);
-                  input.setSelection(Math.min(a + x.length(), input.getText().length()));
-              }
-
-              void backspace() {
-                  int s = Math.max(0, input.getSelectionStart());
-                  int e = Math.max(0, input.getSelectionEnd());
-                  Editable t = input.getText();
-                  if (s != e) {
-                      int a = Math.min(s, e);
-                      t.delete(a, Math.max(s, e));
-                      input.setSelection(Math.min(a, input.getText().length()));
-                      return;
-                  }
-                  if (s > 0) {
-                      int from = s - 1;
-                      if (from > 0 && Character.isLowSurrogate(t.charAt(from)) && Character.isHighSurrogate(t.charAt(from - 1))) from--;
-                      t.delete(from, s);
-                      input.setSelection(Math.min(from, input.getText().length()));
-                  }
-              }
-
-              // ---------- menu ----------
-
-              void showMenu() {
-                  final List<String> items = new ArrayList<String>();
-                  items.add("رمز الربط");
-                  items.add("تغيير اسمي");
-                  items.add("مسح المحادثة");
-                  items.add("خادم الرسائل");
-                  items.add("تحقق من التحديث");
-                  if (!tv) items.add("العمل في الخلفية (البطارية)");
-                  items.add("إلغاء الربط");
-                  String[] arr = items.toArray(new String[0]);
-                  new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                      .setItems(arr, new android.content.DialogInterface.OnClickListener() {
-                          public void onClick(android.content.DialogInterface d, int which) {
-                              String it = items.get(which);
-                              if (it.equals("رمز الربط")) {
-                                  showCodeDialog();
-                              } else if (it.equals("تغيير اسمي")) {
-                                  ask("اسمك", Store.name(), new Cb() {
-                                      public void ok(String s) {
-                                          if (s.length() > 0) Store.setName(s.length() > 20 ? s.substring(0, 20) : s);
-                                      }
-                                  });
-                              } else if (it.equals("مسح المحادثة")) {
-                                  Store.clearAll();
-                                  lastCount = -1;
-                                  refresh();
-                              } else if (it.equals("خادم الرسائل")) {
-                                  ask("عنوان الخادم (ntfy)", Store.server(), new Cb() {
-                                      public void ok(String s) {
-                                          if (s.startsWith("http")) {
-                                              while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
-                                              Store.setServer(s);
-                                              Net.abort();
-                                          }
-                                      }
-                                  });
-                              } else if (it.equals("تحقق من التحديث")) {
-                                  toast("نسختك الحالية: " + Updater.current());
-                                  Updater.check(new Runnable() {
-                                      public void run() {
-                                          refresh();
-                                          toast(Updater.available() ? "توجد نسخة جديدة (" + Updater.latest + "): اضغط ⬆ تحديث" : "عندك آخر نسخة");
-                                      }
-                                  });
-                              } else if (it.startsWith("العمل")) {
-                                  batteryDialog();
-                              } else {
-                                  confirmLeave();
-                              }
-                          }
-                      }).show();
-              }
-
-              interface Cb {
-                  void ok(String s);
-              }
-
-              void ask(String title, String cur, final Cb cb) {
-                  final EditText e = field("", tv ? 22 : 16);
-                  e.setText(cur);
-                  LinearLayout w = hrow();
-                  w.setPadding(dp(20), dp(10), dp(20), 0);
-                  w.addView(e, new LinearLayout.LayoutParams(-1, -2));
-                  new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                      .setTitle(title)
-                      .setView(w)
-                      .setPositiveButton("حفظ", new android.content.DialogInterface.OnClickListener() {
-                          public void onClick(android.content.DialogInterface d, int i) {
-                              cb.ok(e.getText().toString().trim());
-                          }
-                      })
-                      .setNegativeButton("إلغاء", null)
-                      .show();
-              }
-
-              void showCodeDialog() {
-                  new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                      .setTitle("رمز الربط")
-                      .setMessage(Crypto.pretty(Store.secret()) + "\n\nاكتبه في الجهاز الآخر: ربط ← اكتب الرمز.")
-                      .setPositiveButton("حسنًا", null)
-                      .show();
-              }
-
-              void batteryDialog() {
-                  try {
-                      if (Build.VERSION.SDK_INT >= 23) {
-                          Intent i = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                              Uri.parse("package:" + getPackageName()));
-                          startActivity(i);
-                      }
-                  } catch (Exception e) {
-                      toast("افتح إعدادات البطارية ← TVTalk ← بدون قيود");
-                  }
-              }
-
-              void confirmLeave() {
-                  new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                      .setTitle("إلغاء الربط؟")
-                      .setMessage("سيُمسح الرمز والمحادثة من هذا الجهاز.")
-                      .setPositiveButton("إلغاء الربط", new android.content.DialogInterface.OnClickListener() {
-                          public void onClick(android.content.DialogInterface d, int i) {
-                              Store.setSecret("");
-                              Store.clearAll();
-                              stopService(new Intent(MainActivity.this, RelayService.class));
-                              Store.chatVisible = false;
-                              Store.listener = null;
-                              showPair();
-                          }
-                      })
-                      .setNegativeButton("رجوع", null)
-                      .show();
-              }
-
-              // ---------- remote control: digits 1-9 = quick replies ----------
-
-              @Override
-              public boolean dispatchKeyEvent(KeyEvent e) {
-                  if (tv && screen == 2 && e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-                      int k = e.getKeyCode();
-                      View f = getCurrentFocus();
-                      if (k >= KeyEvent.KEYCODE_1 && k <= KeyEvent.KEYCODE_9 && !(f instanceof EditText)) {
-                          int i = k - KeyEvent.KEYCODE_1;
-                          if (i < QR.length) {
-                              sendText(QR[i]);
-                              return true;
-                          }
-                      }
-                  }
-                  return super.dispatchKeyEvent(e);
-              }
-
-              @Override
-              public void onBackPressed() {
-                  if (screen == 2 && panelMode != 0) {
-                      panelMode = 0;
-                      renderPanel();
-                      return;
-                  }
-                  super.onBackPressed();
-              }
-          }
-          TVTALK_EOF_6
-          mkdir -p "$(dirname app/src/com/tvtalk/app/Msg.java)"
-          cat > app/src/com/tvtalk/app/Msg.java <<'TVTALK_EOF_7'
-          package com.tvtalk.app;
-
-          /** One chat message. st: 0 pending, 1 sent, 2 delivered, 3 read. */
-          final class Msg {
-              String id = "";
-              String dev = "";
-              String name = "";
-              String text = "";
-              long ts;
-              boolean mine;
-              boolean read;
-              int st;
-          }
-          TVTALK_EOF_7
-          mkdir -p "$(dirname app/src/com/tvtalk/app/Net.java)"
-          cat > app/src/com/tvtalk/app/Net.java <<'TVTALK_EOF_8'
-          package com.tvtalk.app;
-
-          import java.io.BufferedReader;
-          import java.io.InputStreamReader;
-          import java.io.OutputStream;
-          import java.net.HttpURLConnection;
-          import java.net.URL;
-          import java.util.concurrent.ExecutorService;
-          import java.util.concurrent.Executors;
-          import org.json.JSONObject;
-
-          /** Talks to the relay (ntfy). Every payload is AES-GCM encrypted before it leaves the device. */
-          final class Net {
-              static final ExecutorService EX = Executors.newSingleThreadExecutor();
-              static volatile boolean online;
-              static volatile HttpURLConnection cur;
-
-              private static String url() {
-                  return Store.server() + "/" + Crypto.topic(Store.secret());
-              }
-
-              static boolean post(String payload) {
-                  if (payload == null || Store.secret().length() == 0) return false;
-                  HttpURLConnection c = null;
-                  try {
-                      c = (HttpURLConnection) new URL(url()).openConnection();
-                      c.setRequestMethod("POST");
-                      c.setDoOutput(true);
-                      c.setConnectTimeout(10000);
-                      c.setReadTimeout(15000);
-                      byte[] b = payload.getBytes("UTF-8");
-                      c.setFixedLengthStreamingMode(b.length);
-                      c.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
-                      OutputStream o = c.getOutputStream();
-                      o.write(b);
-                      o.close();
-                      int code = c.getResponseCode();
-                      return code >= 200 && code < 300;
-                  } catch (Exception e) {
-                      return false;
-                  } finally {
-                      if (c != null) c.disconnect();
-                  }
-              }
-
-              private static String pack(Msg m) {
-                  try {
-                      JSONObject o = new JSONObject();
-                      o.put("i", m.id);
-                      o.put("d", Store.dev());
-                      o.put("n", Store.name());
-                      o.put("t", "m");
-                      o.put("x", m.text);
-                      o.put("s", m.ts);
-                      return Crypto.enc(Store.secret(), o.toString());
-                  } catch (Exception e) {
-                      return null;
-                  }
-              }
-
-              static void send(final Msg m) {
-                  EX.execute(new Runnable() {
-                      public void run() {
-                          for (int i = 0; i < 3; i++) {
-                              if (post(pack(m))) {
-                                  Store.setStatus(m.id, 1);
-                                  return;
-                              }
-                              try {
-                                  Thread.sleep(3000);
-                              } catch (InterruptedException e) {
-                                  return;
-                              }
-                          }
-                      }
-                  });
-              }
-
-              /** Control messages: "a" = delivered, "r" = read. */
-              static void ctl(final String type, final String ref) {
-                  EX.execute(new Runnable() {
-                      public void run() {
-                          try {
-                              JSONObject o = new JSONObject();
-                              o.put("i", Store.newId());
-                              o.put("d", Store.dev());
-                              o.put("t", type);
-                              o.put("x", ref);
-                              post(Crypto.enc(Store.secret(), o.toString()));
-                          } catch (Exception e) {
-                              // ignore
-                          }
-                      }
-                  });
-              }
-
-              /** Presence: "2" = I just opened the chat (please answer), "1" = still here, "0" = I left. */
-              static void presence(final String x) {
-                  EX.execute(new Runnable() {
-                      public void run() {
-                          try {
-                              JSONObject o = new JSONObject();
-                              o.put("i", Store.newId());
-                              o.put("d", Store.dev());
-                              o.put("n", Store.name());
-                              o.put("t", "p");
-                              o.put("x", x);
-                              post(Crypto.enc(Store.secret(), o.toString()));
-                          } catch (Exception e) {
-                              // ignore
-                          }
-                      }
-                  });
-              }
-
-              static void flush() {
-                  for (Msg m : Store.pending()) send(m);
-              }
-
-              static void abort() {
-                  HttpURLConnection c = cur;
-                  if (c != null) {
-                      try {
-                          c.disconnect();
-                      } catch (Exception e) {
-                          // ignore
-                      }
-                  }
-              }
-
-              private static void setOnline(boolean v) {
-                  if (online != v) {
-                      online = v;
-                      Store.changed();
-                  }
-              }
-
-              private static void nap(int ms) {
-                  try {
-                      Thread.sleep(ms);
-                  } catch (InterruptedException e) {
-                      // loop condition decides
-                  }
-              }
-
-              static void handle(String body, long evTime) {
-                  try {
-                      String p = Crypto.dec(Store.secret(), body);
-                      if (p == null) return;
-                      JSONObject o = new JSONObject(p);
-                      if (o.optString("d").equals(Store.dev())) return;
-                      String t = o.optString("t");
-                      if (t.equals("m")) {
-                          Msg m = new Msg();
-                          m.id = o.getString("i");
-                          m.dev = o.optString("d");
-                          m.name = o.optString("n", "?");
-                          m.text = o.optString("x");
-                          m.ts = o.optLong("s", System.currentTimeMillis());
-                          Store.seen(m.name, evTime);
-                          if (Store.add(m)) {
-                              if (Store.chatVisible) {
-                                  if (Store.isTv()) RelayService.ding();
-                              } else {
-                                  ctl("a", m.id);
-                                  RelayService.alert(m);
-                              }
-                              Store.changed();
-                          }
-                      } else if (t.equals("p")) {
-                          String x = o.optString("x");
-                          Store.peer(o.optString("d"), o.optString("n"), !x.equals("0"), evTime);
-                          if (x.equals("2") && Store.chatVisible) presence("1");
-                          Store.changed();
-                      } else if (t.equals("a")) {
-                          Store.setStatus(o.optString("x"), 2);
-                      } else if (t.equals("r")) {
-                          Store.setStatus(o.optString("x"), 3);
-                      }
-                  } catch (Exception e) {
-                      // ignore malformed message
-                  }
-              }
-
-              /** Runs on the service thread: keeps one long-lived listening connection open. */
-              static void loop() {
-                  int back = 2000;
-                  while (RelayService.running) {
-                      String sec = Store.secret();
-                      if (sec.length() == 0) {
-                          nap(3000);
-                          continue;
-                      }
-                      HttpURLConnection c = null;
-                      try {
-                          String since = Store.lastId();
-                          if (since.length() == 0) since = "all";
-                          c = (HttpURLConnection) new URL(url() + "/json?since=" + since).openConnection();
-                          c.setConnectTimeout(15000);
-                          c.setReadTimeout(100000);
-                          cur = c;
-                          BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
-                          String line;
-                          while (RelayService.running && (line = r.readLine()) != null) {
-                              line = line.trim();
-                              if (line.length() == 0) continue;
-                              JSONObject j = new JSONObject(line);
-                              String ev = j.optString("event");
-                              if (ev.equals("open")) {
-                                  back = 2000;
-                                  setOnline(true);
-                                  flush();
-                              } else if (ev.equals("message")) {
-                                  String id = j.optString("id");
-                                  handle(j.optString("message"), j.optLong("time", 0) * 1000L);
-                                  if (id.length() > 0) Store.setLastId(id);
-                              }
-                          }
-                      } catch (Exception e) {
-                          // reconnect below
-                      } finally {
-                          cur = null;
-                          if (c != null) c.disconnect();
-                      }
-                      setOnline(false);
-                      if (!RelayService.running) break;
-                      nap(back);
-                      back = Math.min(back * 2, 30000);
-                  }
-              }
-          }
-          TVTALK_EOF_8
-          mkdir -p "$(dirname app/src/com/tvtalk/app/RelayService.java)"
-          cat > app/src/com/tvtalk/app/RelayService.java <<'TVTALK_EOF_9'
-          package com.tvtalk.app;
-
-          import android.app.Notification;
-          import android.app.NotificationChannel;
-          import android.app.NotificationManager;
-          import android.app.PendingIntent;
-          import android.app.Service;
-          import android.content.Context;
-          import android.content.Intent;
-          import android.media.Ringtone;
-          import android.media.RingtoneManager;
-          import android.os.Build;
-          import android.os.IBinder;
-          import android.widget.Toast;
-
-          /** Keeps the connection alive in the background so messages arrive even when the app is closed. */
-          public class RelayService extends Service {
-              static volatile boolean running;
-              private Thread th;
-
-              @Override
-              public IBinder onBind(Intent i) {
-                  return null;
-              }
-
-              @Override
-              public int onStartCommand(Intent i, int flags, int startId) {
-                  Store.init(this);
-                  foreground();
-                  if (th == null || !th.isAlive()) {
-                      running = true;
-                      th = new Thread(new Runnable() {
-                          public void run() {
-                              Net.loop();
-                          }
-                      });
-                      th.start();
-                  }
-                  return START_STICKY;
-              }
-
-              @Override
-              public void onDestroy() {
-                  running = false;
-                  Net.abort();
-                  super.onDestroy();
-              }
-
-              private void foreground() {
-                  NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                  Notification.Builder b;
-                  if (Build.VERSION.SDK_INT >= 26) {
-                      NotificationChannel ch = new NotificationChannel("svc", "الاتصال", NotificationManager.IMPORTANCE_MIN);
-                      nm.createNotificationChannel(ch);
-                      b = new Notification.Builder(this, "svc");
-                  } else {
-                      b = new Notification.Builder(this);
-                  }
-                  b.setSmallIcon(android.R.drawable.stat_notify_chat);
-                  b.setContentTitle("TVTalk");
-                  b.setContentText("متصل وينتظر الرسائل");
-                  b.setOngoing(true);
-                  Notification n = b.build();
-                  if (Build.VERSION.SDK_INT >= 34) {
-                      startForeground(1, n, 0x200); // FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING
-                  } else {
-                      startForeground(1, n);
-                  }
-              }
-
-              static void ding() {
-                  Store.UI.post(new Runnable() {
-                      public void run() {
-                          try {
-                              Ringtone r = RingtoneManager.getRingtone(Store.app, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION));
-                              if (r != null) r.play();
-                          } catch (Exception e) {
-                              // no sound available
-                          }
-                      }
-                  });
-              }
-
-              /** New message while the chat screen is not open. */
-              static void alert(final Msg m) {
-                  final Context c = Store.app;
-                  if (Store.isTv()) {
-                      ding();
-                      Store.UI.post(new Runnable() {
-                          public void run() {
-                              Toast.makeText(c, m.name + "\n" + m.text, Toast.LENGTH_LONG).show();
-                          }
-                      });
-                      return;
-                  }
-                  NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
-                  Notification.Builder b;
-                  if (Build.VERSION.SDK_INT >= 26) {
-                      NotificationChannel ch = new NotificationChannel("msgs", "الرسائل", NotificationManager.IMPORTANCE_HIGH);
-                      nm.createNotificationChannel(ch);
-                      b = new Notification.Builder(c, "msgs");
-                  } else {
-                      b = new Notification.Builder(c);
-                  }
-                  Intent open = new Intent(c, MainActivity.class);
-                  open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                  PendingIntent pi = PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-                  b.setSmallIcon(android.R.drawable.stat_notify_chat);
-                  b.setContentTitle(m.name);
-                  b.setContentText(m.text);
-                  b.setStyle(new Notification.BigTextStyle().bigText(m.text));
-                  b.setAutoCancel(true);
-                  b.setContentIntent(pi);
-                  if (Build.VERSION.SDK_INT < 26) {
-                      b.setDefaults(Notification.DEFAULT_ALL);
-                      b.setPriority(Notification.PRIORITY_HIGH);
-                  }
-                  nm.notify(2, b.build());
-              }
-          }
-          TVTALK_EOF_9
-          mkdir -p "$(dirname app/src/com/tvtalk/app/Store.java)"
-          cat > app/src/com/tvtalk/app/Store.java <<'TVTALK_EOF_10'
-          package com.tvtalk.app;
-
-          import android.app.UiModeManager;
-          import android.content.Context;
-          import android.content.SharedPreferences;
-          import android.content.pm.PackageManager;
-          import android.content.res.Configuration;
-          import android.os.Handler;
-          import android.os.Looper;
-          import java.io.File;
-          import java.io.FileInputStream;
-          import java.io.FileOutputStream;
-          import java.text.SimpleDateFormat;
-          import java.util.ArrayList;
-          import java.util.Date;
-          import java.util.HashMap;
-          import java.util.List;
-          import java.util.Locale;
-          import java.util.Map;
-          import java.util.UUID;
-          import java.util.concurrent.ExecutorService;
-          import java.util.concurrent.Executors;
-          import org.json.JSONArray;
-          import org.json.JSONObject;
-
-          /** Settings + chat history (kept in a small JSON file). */
-          final class Store {
-              static final Handler UI = new Handler(Looper.getMainLooper());
-              static final List<Msg> msgs = new ArrayList<Msg>();
-              static final ExecutorService SAVER = Executors.newSingleThreadExecutor();
-              static Context app;
-              static SharedPreferences sp;
-              static boolean tv;
-              static volatile Runnable listener;
-              static volatile boolean chatVisible;
-              private static boolean loaded;
-
-              /** Other devices in the room: are they in the chat screen right now? */
-              static final class Peer {
-                  String name = "";
-                  boolean on;
-                  long at;
-              }
-
-              static final Map<String, Peer> peers = new HashMap<String, Peer>();
-              static final long ONLINE_TTL = 6 * 60 * 1000L;
-
-              static void peer(String dev, String name, boolean on, long at) {
-                  if (at <= 0) at = System.currentTimeMillis();
-                  synchronized (peers) {
-                      Peer p = peers.get(dev);
-                      if (p == null) {
-                          p = new Peer();
-                          peers.put(dev, p);
-                      }
-                      if (at >= p.at) {
-                          p.on = on;
-                          p.at = at;
-                      }
-                      if (name != null && name.length() > 0) p.name = name;
-                  }
-                  seen(name, at);
-              }
-
-              static void seen(String name, long at) {
-                  if (at <= 0) at = System.currentTimeMillis();
-                  if (at > sp.getLong("seen", 0)) {
-                      sp.edit().putLong("seen", at).putString("seenName", name == null ? "" : name).apply();
-                  }
-              }
-
-              static boolean peerOnline() {
-                  long now = System.currentTimeMillis();
-                  synchronized (peers) {
-                      for (Peer p : peers.values()) if (p.on && now - p.at < ONLINE_TTL) return true;
-                  }
-                  return false;
-              }
-
-              static String statusLine() {
-                  long now = System.currentTimeMillis();
-                  StringBuilder on = new StringBuilder();
-                  synchronized (peers) {
-                      for (Peer p : peers.values()) {
-                          if (p.on && now - p.at < ONLINE_TTL) {
-                              if (on.length() > 0) on.append("، ");
-                              on.append(p.name);
-                          }
-                      }
-                  }
-                  if (on.length() > 0) return "● " + on + " في الدردشة";
-                  long seen = sp.getLong("seen", 0);
-                  if (seen > 0) {
-                      boolean today = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date(seen))
-                          .equals(new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date(now)));
-                      String f = today ? "HH:mm" : "dd/MM HH:mm";
-                      return "○ آخر ظهور " + new SimpleDateFormat(f, Locale.US).format(new Date(seen));
-                  }
-                  return "○ لا أحد في الدردشة بعد";
-              }
-
-              static synchronized void init(Context c) {
-                  if (loaded) return;
-                  app = c.getApplicationContext();
-                  sp = app.getSharedPreferences("tvtalk", Context.MODE_PRIVATE);
-                  if (sp.getString("dev", "").length() == 0) {
-                      sp.edit().putString("dev", newId()).apply();
-                  }
-                  boolean t = false;
-                  UiModeManager um = (UiModeManager) app.getSystemService(Context.UI_MODE_SERVICE);
-                  if (um != null && um.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) t = true;
-                  PackageManager pm = app.getPackageManager();
-                  if (pm.hasSystemFeature("android.software.leanback") || !pm.hasSystemFeature("android.hardware.touchscreen")) t = true;
-                  tv = t;
-                  load();
-                  loaded = true;
-              }
-
-              static boolean isTv() { return tv; }
-
-              static String newId() { return UUID.randomUUID().toString().replace("-", "").substring(0, 12); }
-
-              static String name() { return sp.getString("name", ""); }
-              static void setName(String v) { sp.edit().putString("name", v).apply(); }
-              static String secret() { return sp.getString("secret", ""); }
-              static void setSecret(String v) {
-                  sp.edit().putString("secret", v).putString("last", "").putLong("seen", 0).apply();
-                  synchronized (peers) {
-                      peers.clear();
-                  }
-              }
-              static String dev() { return sp.getString("dev", ""); }
-              static String server() { return sp.getString("server", "https://ntfy.sh"); }
-              static void setServer(String v) { sp.edit().putString("server", v).putString("last", "").apply(); }
-              static String lastId() { return sp.getString("last", ""); }
-              static void setLastId(String v) { sp.edit().putString("last", v).apply(); }
-
-              private static void load() {
-                  try {
-                      File f = new File(app.getFilesDir(), "chat.json");
-                      if (!f.exists()) return;
-                      FileInputStream in = new FileInputStream(f);
-                      byte[] b = new byte[(int) f.length()];
-                      int n = 0;
-                      while (n < b.length) {
-                          int r = in.read(b, n, b.length - n);
-                          if (r < 0) break;
-                          n += r;
-                      }
-                      in.close();
-                      JSONArray a = new JSONArray(new String(b, 0, n, "UTF-8"));
-                      synchronized (msgs) {
-                          for (int i = 0; i < a.length(); i++) {
-                              JSONObject o = a.getJSONObject(i);
-                              Msg m = new Msg();
-                              m.id = o.getString("i");
-                              m.dev = o.optString("d");
-                              m.name = o.optString("n");
-                              m.text = o.optString("x");
-                              m.ts = o.optLong("s");
-                              m.mine = o.optBoolean("m");
-                              m.read = o.optBoolean("r");
-                              m.st = o.optInt("t");
-                              msgs.add(m);
-                          }
-                      }
-                  } catch (Exception e) {
-                      // start with an empty chat
-                  }
-              }
-
-              private static String toJson() {
-                  JSONArray a = new JSONArray();
-                  synchronized (msgs) {
-                      for (Msg m : msgs) {
-                          try {
-                              JSONObject o = new JSONObject();
-                              o.put("i", m.id);
-                              o.put("d", m.dev);
-                              o.put("n", m.name);
-                              o.put("x", m.text);
-                              o.put("s", m.ts);
-                              o.put("m", m.mine);
-                              o.put("r", m.read);
-                              o.put("t", m.st);
-                              a.put(o);
-                          } catch (Exception e) {
-                              // skip bad row
-                          }
-                      }
-                  }
-                  return a.toString();
-              }
-
-              static void save() {
-                  final String data = toJson();
-                  SAVER.execute(new Runnable() {
-                      public void run() {
-                          try {
-                              FileOutputStream o = new FileOutputStream(new File(app.getFilesDir(), "chat.json"));
-                              o.write(data.getBytes("UTF-8"));
-                              o.close();
-                          } catch (Exception e) {
-                              // ignore
-                          }
-                      }
-                  });
-              }
-
-              static boolean add(Msg m) {
-                  synchronized (msgs) {
-                      for (Msg x : msgs) if (x.id.equals(m.id)) return false;
-                      msgs.add(m);
-                      while (msgs.size() > 400) msgs.remove(0);
-                  }
-                  save();
-                  return true;
-              }
-
-              static void setStatus(String id, int st) {
-                  boolean ch = false;
-                  synchronized (msgs) {
-                      for (Msg x : msgs) {
-                          if (x.mine && x.id.equals(id) && x.st < st) {
-                              x.st = st;
-                              ch = true;
-                          }
-                      }
-                  }
-                  if (ch) {
-                      save();
-                      changed();
-                  }
-              }
-
-              static List<Msg> snapshot() {
-                  synchronized (msgs) {
-                      return new ArrayList<Msg>(msgs);
-                  }
-              }
-
-              static List<Msg> pending() {
-                  List<Msg> r = new ArrayList<Msg>();
-                  synchronized (msgs) {
-                      for (Msg x : msgs) if (x.mine && x.st == 0) r.add(x);
-                  }
-                  return r;
-              }
-
-              static void clearAll() {
-                  synchronized (msgs) {
-                      msgs.clear();
-                  }
-                  save();
-              }
-
-              static void changed() {
-                  Runnable r = listener;
-                  if (r != null) UI.post(r);
-              }
-          }
-          TVTALK_EOF_10
-          mkdir -p "$(dirname app/src/com/tvtalk/app/Updater.java)"
-          cat > app/src/com/tvtalk/app/Updater.java <<'TVTALK_EOF_11'
-          package com.tvtalk.app;
-
-          import android.app.PendingIntent;
-          import android.content.Context;
-          import android.content.Intent;
-          import android.content.pm.PackageInstaller;
-          import android.os.Build;
-          import android.widget.Toast;
-          import java.io.BufferedReader;
-          import java.io.File;
-          import java.io.FileInputStream;
-          import java.io.FileOutputStream;
-          import java.io.InputStream;
-          import java.io.InputStreamReader;
-          import java.io.OutputStream;
-          import java.net.HttpURLConnection;
-          import java.net.URL;
-          import org.json.JSONArray;
-          import org.json.JSONObject;
-
-          /** Looks for a newer release on GitHub and installs it from inside the app. */
-          final class Updater {
-              static final String REPO = "mraymanxv-create/tvtalk";
-              static volatile String url = "";
-              static volatile int latest = 0;
-              static volatile long checkedAt = 0;
-              static volatile boolean busy = false;
-
-              static int current() {
-                  try {
-                      return Store.app.getPackageManager().getPackageInfo(Store.app.getPackageName(), 0).versionCode;
-                  } catch (Exception e) {
-                      return 0;
-                  }
-              }
-
-              static boolean available() {
-                  return url.length() > 0 && latest > current();
-              }
-
-              static void toast(final String s) {
-                  Store.UI.post(new Runnable() {
-                      public void run() {
-                          Toast.makeText(Store.app, s, Toast.LENGTH_LONG).show();
-                      }
-                  });
-              }
-
-              static void check(final Runnable done) {
-                  checkedAt = System.currentTimeMillis();
-                  new Thread(new Runnable() {
-                      public void run() {
-                          HttpURLConnection c = null;
-                          try {
-                              c = (HttpURLConnection) new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
-                              c.setConnectTimeout(10000);
-                              c.setReadTimeout(15000);
-                              c.setRequestProperty("Accept", "application/vnd.github+json");
-                              BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
-                              StringBuilder sb = new StringBuilder();
-                              String line;
-                              while ((line = r.readLine()) != null) sb.append(line);
-                              JSONObject j = new JSONObject(sb.toString());
-                              int n = Integer.parseInt(j.optString("tag_name", "").replaceAll("[^0-9]", ""));
-                              String u = "";
-                              JSONArray a = j.optJSONArray("assets");
-                              if (a != null) {
-                                  for (int i = 0; i < a.length(); i++) {
-                                      JSONObject x = a.getJSONObject(i);
-                                      if (x.optString("name").endsWith(".apk")) {
-                                          u = x.optString("browser_download_url");
-                                          break;
-                                      }
-                                  }
-                              }
-                              latest = n;
-                              url = u;
-                          } catch (Exception e) {
-                              // offline or rate limited: try again later
-                          } finally {
-                              if (c != null) c.disconnect();
-                          }
-                          if (done != null) Store.UI.post(done);
-                      }
-                  }).start();
-              }
-
-              static void install() {
-                  if (busy || !available()) return;
-                  busy = true;
-                  final String u = url;
-                  toast("جارٍ تنزيل التحديث…");
-                  new Thread(new Runnable() {
-                      public void run() {
-                          HttpURLConnection c = null;
-                          try {
-                              File f = new File(Store.app.getCacheDir(), "update.apk");
-                              c = (HttpURLConnection) new URL(u).openConnection();
-                              c.setConnectTimeout(15000);
-                              c.setReadTimeout(60000);
-                              InputStream in = c.getInputStream();
-                              FileOutputStream o = new FileOutputStream(f);
-                              byte[] buf = new byte[32768];
-                              int n;
-                              while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
-                              o.close();
-                              in.close();
-
-                              PackageInstaller pi = Store.app.getPackageManager().getPackageInstaller();
-                              PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-                              int id = pi.createSession(sp);
-                              PackageInstaller.Session s = pi.openSession(id);
-                              OutputStream out = s.openWrite("tvtalk.apk", 0, f.length());
-                              FileInputStream fin = new FileInputStream(f);
-                              while ((n = fin.read(buf)) > 0) out.write(buf, 0, n);
-                              s.fsync(out);
-                              out.close();
-                              fin.close();
-                              Intent it = new Intent(Store.app, InstallReceiver.class);
-                              it.setAction("com.tvtalk.app.INSTALL_DONE");
-                              int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-                              if (Build.VERSION.SDK_INT >= 31) flags |= 0x2000000; // FLAG_MUTABLE
-                              PendingIntent pend = PendingIntent.getBroadcast(Store.app, id, it, flags);
-                              s.commit(pend.getIntentSender());
-                          } catch (Exception e) {
-                              toast("تعذّر التحديث، حاول لاحقًا");
-                          } finally {
-                              if (c != null) c.disconnect();
-                              busy = false;
-                          }
-                      }
-                  }).start();
-              }
-          }
-          TVTALK_EOF_11
+          base64 -d <<'TVTALK_B64' | tar -xJ -C app
+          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
+          AAAAAARZWg==
+          TVTALK_B64
 
       - name: Build APK
         run: |
